@@ -1,0 +1,61 @@
+name: gogoscrum-delivery
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?required}
+      MYSQL_DATABASE: delivery
+      MYSQL_USER: delivery
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?required}
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD","mysqladmin","ping","-h","localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server","--save","","--appendonly","no"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    restart: unless-stopped
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    environment:
+      TZ: Asia/Shanghai
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/delivery?allowPublicKeyRetrieval=true&characterEncoding=UTF8&connectionTimeZone=Asia/Shanghai
+      SPRING_DATASOURCE_USERNAME: delivery
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?required}
+      SPRING_DATA_REDIS_HOST: redis
+      SECURITY_CONFIG_REMEMBERMEKEY: ${REMEMBER_KEY:?required}
+      BOOTSTRAP_PASSWORD: ${BOOTSTRAP_PASSWORD:-}
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
+      LOGGING_LEVEL_COM_SHIMI_GOGOSCRUM: INFO
+    volumes:
+      - files:/lfs
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    depends_on: [api]
+    restart: unless-stopped
+    ports: ["${BIND_IP:-127.0.0.1}:443:443"]
+    volumes:
+      - ./certs:/etc/nginx/tls:ro
+volumes:
+  mysql-data:
+  files:

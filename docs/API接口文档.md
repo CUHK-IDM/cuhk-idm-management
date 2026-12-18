@@ -1,0 +1,107 @@
+# API 接口文档
+
+完整控制器定义见 [OpenAPI JSON](openapi.json)。它由本机运行实例导出，服务器基址已改为同源 `/api`。Spring Security 处理的登录与退出、WebSocket 以及动态动作的细分值以下文为准。可运行的请求见 [client.mjs](../tests/integration/client.mjs) 和 [flow.mjs](../tests/integration/flow.mjs)。
+
+## 1　会话
+
+成员端或管理端使用同源 `/api`，直连本地 `http://127.0.0.1:18080` 时去掉该前缀。以下路径省略前缀。业务请求使用 JSON，ID 使用十进制字符串。用 Cookie 维护会话，不在 URL 传密码。
+
+1. GET `/csrf`，保存 Cookie。POST `/login` 用表单编码传 username、password 和可选 rememberMe。写请求携带最新的 XSRF-TOKEN Cookie 对应的 X-XSRF-TOKEN 请求头。
+2. 确认登录响应有 user，再次 GET `/csrf`。若 user.mustChangePassword 为真，调用 PUT `/users/my/pwd`，请求体传 oldPassword 和 newPassword。POST `/logout` 后用新密码登录。
+3. 后续请求保留 Cookie 与防伪头。POST `/logout` 结束会话。403 检查项目身份、首登改密与 CSRF。401 重新登录。409 表示并发更新或唯一键冲突。412 表示注册等前置条件不满足。422 表示交付规则不满足，保留输入并按 message 修正。
+
+## 2　成员与权限
+
+启用的 OWNER 和 DEVELOPER 均可处理需求、任务、测试、发布、知识库、小组和项目基本信息。GUEST 可读。成员管理、归档、移交和删除项目保留负责人权限，平台账号由系统管理员管理。负责人、验收人和历史岗位均不限制其他正式成员处理业务。
+
+| 方法与路径 | 用途及请求 |
+|---|---|
+| POST /users/create | 系统管理员单建用户，字段 username、nickname、password |
+| POST /users/batch | 批量建立账号，1 至 200 行，返回含一次性密码的数组。不要记录响应体 |
+| DELETE 或 POST /users/{id}/enabled | 分别停用或启用。PUT /users/{id}/pwd 用于管理员重置 |
+| GET /projects/{p}/teams | 项目成员查询 teams、members、categories。members.id 是成员关系 ID，user_id 为用户 ID |
+| POST /projects/{p}/teams，PUT 或 DELETE /projects/{p}/teams/{id} | 项目正式成员新建、改名、删除，名称字段 name |
+| POST /teams/{id}/members，DELETE /teams/{id}/members/{u} | 加入或退出小组。加入传 userId 和 main |
+| PUT /projects/{p}/members/{mid}/duties | 仅用于旧客户端兼容。写入的历史职责不参与授权 |
+
+```json
+{"projectId":"1001","rows":[{"username":"dev01","nickname":"开发示例","team":"研发一组","role":"DEVELOPER"}]}
+```
+
+## 3　需求、工作队列和知识库
+
+需求创建调用 POST `/issues`，最少传 projectId、type=REQUIREMENT 和 name。任务和缺陷的 type 分别是 TASK 和 BUG，可用 requirementId 归属于同项目、已排期的需求。详情是驼峰字段，列表、队列和知识库汇总沿用下划线字段。所有长整型 ID 均按字符串传输。
+
+| 请求 | 约束与返回 |
+|---|---|
+| GET /projects/{p}/requirements | 可选 status、source、priority、sprintId、keyword。返回 total、done、requirement_status、needs_cleanup 等 |
+| POST /issues/{id}/plan | 首次传 revision、sprintId、acceptorId、criteria、tasks。已排期后传 revision、sprintId、tasks 即可。此时 sprintId 仅用于新增任务。每行含 name 和可选 ownerId，至少一行 |
+| GET /issues/{id}/children | items 为归属工作，history 为历次验收，blocking 返回未关闭的阻断缺陷，versions 返回关联版本 |
+| POST /issues/{id}/requirement-acceptance | 正式成员传 revision、passed、note。退回时 note 必填，returnedIds 至少一项 |
+| GET /projects/{p}/work-queue?mode=mine | mine 本人未完成、test 测试队列、accept 本人待验收需求、bugs 缺陷、blocked 当前阻塞、all 全部执行工作 |
+| GET /projects/{p}/knowledge | folderId 为空取根目录。传 keyword 则全项目按名称匹配，包含网盘链接。kind 过滤资源类型，LINK 表示网盘，sort 取 name 或 recent，page 从 1 开始，size 默认 30。返回 folders、items、total |
+| PUT /projects/{p}/knowledge/{kind}/{id} | 传 name、folderId。移动至根目录传 null。DOC 需附 revision。不能移动至其他项目或目录自身的后代 |
+
+### 网盘链接
+
+GET /projects/{p}/knowledge/links 支持 keyword 和 page。按名称匹配，更新时间倒序，每页 30 条，返回 items 与 total。项目内访客也可查看分享地址和提取码。
+
+| 操作 | 请求 |
+|---|---|
+| POST /projects/{p}/knowledge/links | name、url 必填，accessCode 可选。返回字符串 id |
+| PUT /projects/{p}/knowledge/links/{id} | 同创建，另传当前 revision。保存后修订号加一 |
+| DELETE /projects/{p}/knowledge/links/{id}?revision=当前值 | 删除项目内的链接记录，网盘文件和原分享设置不变 |
+
+名称最多 128 字符，地址最多 2048 字符，只接受带主机名且不含登录信息的 HTTP 或 HTTPS 地址，提取码最多 64 字符。服务端不访问外部链接。修订冲突返回 409。
+
+### 执行、测试及文件
+
+| 方法与路径 | 说明 |
+|---|---|
+| GET /projects/{p}，GET /sprints/{sid} | 加载阶段 ID、迭代及卡片。blocked 按未解除的记录计算，releaseIds 为关联版本 ID 数组 |
+| GET /projects/{p}/catalog | 工作项概览与可选测试报告，供快捷视图和版本范围选择 |
+| POST /issues，GET 或 PUT /issues/{id} | 创建、取详情、完整更新。先读再写，保留 revision、sprint、issueGroup、owner 等现有字段 |
+| POST /issues/{id}/move/{groupId}?revision=当前修订号 | 目标为该项目的列 ID，用于从待开始进入处理中。未分配时原子领取，已分配时保留负责人，主小组可为空。修订号过期或缺失会返回 409 |
+| GET /projects/{p}/label-conflicts | 列出历史紧急标签与优先级不符、仅有阻塞标签却无对应记录的工作项 |
+| GET /issues/{id}/test-options | 正式成员查询测试中卡片的 cases 与 plans，按已指定的计划和用例限制选项 |
+| GET /issues/{id}/delivery | 查看当前提交、历史评审、验收、流转、阻塞、可选成功执行及关联版本 |
+| POST /issues/{id}/delivery | 成员提交测试，传 revision、note、codeChange。代码变更还需 artifact 和 checksPassed=true，buildNo 可选 |
+| POST /issues/{id}/reviews | 旧入口停止接受审批，返回 422。历史记录从 delivery 读取 |
+| POST /issues/{id}/acceptances | kind 固定为 QA。传 revision、passed、note。代码变更或缺陷测试通过时传 runId |
+| POST /issues/{id}/return | 传 revision、note。正式成员可重开已完成项，需填写原因 |
+| POST /issues/{id}/blockers | 新增传 passed=false、note、helperId、untilAt、revision。解除传 passed=true、note、revision |
+| POST /testing/cases、/testing/plans、/testing/plans/{testPlanId}/cases | 分别创建用例、计划及关联用例。coreCase 为核心标识。计划可传 sprintId 与 releaseId |
+| POST /testing/runs/search | 传 projectId 与 planId 查询单个计划的执行历史。省略 planId 及 planIds 可查全部计划 |
+| POST /testing/runs，GET /testing/reports/preview/{计划ID}，POST /testing/reports | 保存执行、生成预览、保存报告。用例、详情、版本和计划必须匹配 |
+| POST /docs，GET 或 POST /docs/{id} | 创建、加载或保存文档。更新保留 revision，所在目录用 folderId |
+| GET /files/token，POST /files/upload，POST /files | 取得上传参数、上传 multipart 文件、登记文件。获取文件走同源 /lfs/，该路径不加 /api |
+
+```json
+{"revision":2,"codeChange":true,"checksPassed":true,"artifact":"OMS 合并请求 #23","note":"核对权限、时区、退款及空结果"}
+```
+
+POST `/testing/runs` 从卡片执行时，同时传 issueId 和 issueRound。轮次取自 GET `/issues/{id}/delivery` 的 issue_delivery[0].round_no，身份、项目、阶段、用例版本及计划归属由服务端校验。绑定后不得覆盖或删除。普通计划执行允许两项都不传，保留报告功能。
+
+GET `/issues/{id}/delivery` 的 runs 只返回当前卡片、本轮提测后的有效通过记录。latestExecution 展示最近一次执行，可能为失败。过期、其他卡片、其他轮次或无绑定的记录均不能用来确认代码任务和缺陷。新一轮请从卡片重新执行。
+
+提交测试后自动移入 TEST。测试通过进入 DONE，失败回到 DEV 并开始新轮次。每次操作前重新取当前卡片 revision。测试确认成功的示例为 `{"revision":4,"kind":"QA","passed":true,"runId":"3201","note":"财务样本复测通过"}`。
+
+## 4　版本发布
+
+提交 issues 时，已验收需求会展开为需求本身和全部归属工作，自动去重。只传某个归属任务会被拒绝。无归属的执行工作须已完成。标记可发布和登记上线分别重新执行八项检查。GET `/releases/{id}` 返回未上线版本的 reruns，列出报告生成后重跑的用例及计划、时间。保存时比较实际展开的交付清单，顺序和重复项不影响确认。仅修改展示名称或说明保留原确认。报告、构建、风险或回退准备变更后回到计划中重新检查。
+
+- GET 或 POST `/projects/{p}/releases` 列表或新建。GET 或 PUT `/releases/{id}` 获取或更新。读取的版本字段使用 version_no、owner_id 等下划线名称，写入时采用下方驼峰名称。更新需要当前 revision。
+- POST `/releases/{id}/issues` 或 `/releases/{id}/reports` 用 `{"revision":2,"ids":["100","101"]}` 整组替换关联。传空数组清空。修改范围后需重新确认发布清单。
+- GET `/releases/{id}/checks` 返回八项检查。POST `/releases/{id}/{action}` 传 revision 与 note。动作 approve、ready、plan、publish、verify、rollback 分别用于确认发布范围、可发布、撤回、登记上线、验证和回退。上线、验证与回退说明必填。
+- 旧接口兼容，项目导航已移除统计页面。GET `/projects/{p}/metrics` 支持 teamId、sprintId、releaseId、from、to，日期为 YYYY-MM-DD。返回工作项、缺陷、测试、发布及平均时长统计。
+
+```json
+{
+  "versionNo":"V1.1.0","name":"订单导出体验改进","ownerId":"2001",
+  "plannedAt":"2026-12-24T17:00:00","buildNo":"OMS-20261224.1",
+  "issues":["3001","3002"],"reports":["4001"],
+  "notes":"导出进度与权限校验","risks":"大文件排队","rollbackPlan":"切回上一构建并核对订单总额"
+}
+```
+
+示例 ID 均为占位值。开发端 WebSocket 路径为 `/ws/{项目ID}/{迭代ID}`，部署端为 `/api/websocket/{项目ID}/{迭代ID}`。连接使用登录 Cookie。收到事件后重新读取相关数据，重连后重新加载看板。

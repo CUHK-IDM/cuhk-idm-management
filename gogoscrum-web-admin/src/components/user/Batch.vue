@@ -1,0 +1,113 @@
+<script setup>
+import { ref } from 'vue'
+import Papa from 'papaparse'
+import { post } from '@/api/http'
+import { ElMessage } from 'element-plus'
+const emit = defineEmits(['done'])
+const open = ref(false),
+  projects = ref([]),
+  project = ref(),
+  rows = ref([]),
+  result = ref([]),
+  busy = ref(false)
+const sample = '用户名,姓名,小组,项目角色\ndev01,张三,研发一组,项目成员\nqa01,李四,公共支持组,项目成员'
+function closeDialog() {
+  open.value = false
+  result.value = []
+}
+async function show() {
+  rows.value = []
+  result.value = []
+  project.value = null
+  open.value = true
+  projects.value = (await post('/api/projects/search', { page: 1, pageSize: 100 })).data.results
+}
+function download(data, file) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob(['\uFEFF' + data], { type: 'text/csv;charset=utf-8' }))
+  a.download = file
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+async function pick(e) {
+  if (!e.target.files?.length) return
+  const parsed = Papa.parse(await e.target.files[0].text(), { header: true, skipEmptyLines: 'greedy' })
+  if (parsed.errors.length || !parsed.meta.fields.includes('用户名') || !parsed.meta.fields.includes('姓名')) {
+    rows.value = []
+    ElMessage.error('请使用 UTF-8 编码的模板，检查表头与列数')
+    return
+  }
+  if (parsed.data.some((r) => !['', '项目成员', '访客'].includes(r.项目角色?.trim() || ''))) {
+    rows.value = []
+    ElMessage.error('项目角色请填写项目成员或访客')
+    return
+  }
+  rows.value = parsed.data.map((r) => ({
+    username: r.用户名.trim(),
+    nickname: r.姓名.trim(),
+    team: r.小组?.trim(),
+    role: r.项目角色?.trim() === '访客' ? 'GUEST' : 'DEVELOPER'
+  }))
+}
+async function save() {
+  busy.value = true
+  try {
+    result.value = (await post('/api/users/batch', { rows: rows.value, projectId: project.value || null })).data
+    emit('done')
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+<template>
+  <el-button type="primary" text icon="Upload" @click="show">批量导入</el-button>
+  <el-dialog
+    v-if="open"
+    :model-value="true"
+    append-to-body
+    title="批量创建账号"
+    @close="closeDialog"
+    width="min(720px,94vw)"
+    :close-on-click-modal="false">
+    <template v-if="!result.length"
+      ><p>请上传 UTF-8 CSV 文件。选择项目后会同时加入指定小组，需要项目负责人权限。</p>
+      <el-select clearable v-model="project" placeholder="只建账号，暂不加入项目"
+        ><el-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name"
+      /></el-select>
+      <p style="margin: 16px 0">
+        <input type="file" accept=".csv" @change="pick" /><el-button
+          link
+          type="primary"
+          @click="download(sample, '成员模板.csv')"
+          >下载模板</el-button
+        >
+      </p>
+      <el-table :data="rows" max-height="300"
+        ><el-table-column prop="username" label="用户名" /><el-table-column
+          prop="nickname"
+          label="姓名" /><el-table-column prop="team" label="小组" /><el-table-column label="项目身份"
+          ><template #default="{ row }">{{ row.role === 'GUEST' ? '访客' : '项目成员' }}</template></el-table-column
+        ></el-table
+      >
+    </template>
+    <template v-else
+      ><el-alert type="warning" title="临时密码只显示一次。请分别交给成员，妥善保管并及时删除下载文件。" />
+      <el-table max-height="300" :data="result"
+        ><el-table-column prop="username" label="用户名" /><el-table-column
+          prop="nickname"
+          label="姓名" /><el-table-column prop="password" label="临时密码" width="230" /></el-table
+    ></template>
+    <template #footer
+      ><el-button @click="closeDialog">关闭</el-button>
+      <el-button
+        v-if="result.length"
+        type="primary"
+        @click="download(Papa.unparse(result, { escapeFormulae: true }), '临时账号.csv')"
+        >下载临时密码</el-button
+      >
+      <el-button v-else :disabled="!rows.length" :loading="busy" type="primary" @click="save"
+        >创建 {{ rows.length }} 个账号</el-button
+      ></template
+    >
+  </el-dialog>
+</template>

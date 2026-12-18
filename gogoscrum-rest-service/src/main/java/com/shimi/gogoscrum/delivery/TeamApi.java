@@ -1,0 +1,191 @@
+package com.shimi.gogoscrum.delivery;
+
+import static com.shimi.gogoscrum.delivery.Delivery.*;
+
+import com.shimi.gogoscrum.user.model.User;
+import com.shimi.gogoscrum.user.service.UserService;
+import com.shimi.gsf.util.SnowflakeIdGenerator;
+import jakarta.annotation.security.RolesAllowed;
+import java.util.*;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@Transactional
+public class TeamApi {
+  private final Delivery d;
+  private final UserService users;
+
+  public TeamApi(Delivery d, UserService users) {
+    this.d = d;
+    this.users = users;
+  }
+
+  record Account(String username, String nickname, String team, String role, List<String> duties) {}
+
+  record Batch(Long projectId, List<Account> rows) {}
+
+  @PostMapping("/users/batch")
+  @RolesAllowed(User.ROLE_ADMIN)
+  public List<Map<String, String>> create(@RequestBody Batch input) {
+    require(
+        input.rows() != null && !input.rows().isEmpty() && input.rows().size() <= 200,
+        "一次导入 1 至 200 人");
+    var list = new ArrayList<Map<String, String>>();
+    Long p = input.projectId();
+    if (p != null) d.owner(p);
+    for (var row : input.rows()) {
+      require(
+          row.username() != null
+              && row.username().matches("[a-zA-Z0-9_.@-]{2,40}")
+              && filled(row.nickname())
+              && row.nickname().length() <= 40,
+          "请核对用户名和昵称");
+      require(
+          !d.any("SELECT 1 FROM user WHERE username=?", row.username()),
+          "重复的用户名 " + row.username());
+      require(!filled(row.role()) || Set.of("DEVELOPER", "GUEST").contains(row.role()), "无效的项目角色");
+      var u = new User();
+      u.setUsername(row.username());
+      u.setNickname(row.nickname());
+      String password = UUID.randomUUID().toString().replace("-", "").substring(0, 20);
+      u.setPassword(password);
+      long id = users.create(u).getId();
+      if (p != null) {
+        long mid = SnowflakeIdGenerator.nextId();
+        String role = "GUEST".equals(row.role()) ? "GUEST" : "DEVELOPER";
+        d.db.update(
+            "INSERT INTO"
+                + " project_member(id,project_id,user_id,role,join_channel,created_by_user_id,updated_by_user_id)"
+                + " VALUES(?,?,?,?,'MANUAL',?,?)",
+            mid,
+            p,
+            id,
+            role,
+            d.uid(),
+            d.uid());
+        if (filled(row.team())) {
+          long team =
+              num(
+                  d.one("SELECT id FROM project_team WHERE project_id=? AND name=?", p, row.team())
+                      .get("id"));
+          add(p, team, id, true);
+        }
+        if ("DEVELOPER".equals(role) && row.duties() != null) setDuties(mid, row.duties());
+      }
+      d.log("CREATE_ACCOUNT", id);
+      list.add(
+          Map.of(
+              "username",
+              row.username(),
+              "nickname",
+              row.nickname(),
+              "password",
+              password,
+              "id",
+              "" + id));
+    }
+    return list;
+  }
+
+  @GetMapping("/projects/{p}/teams")
+  public Map<String, Object> teams(@PathVariable long p) {
+    d.member(p);
+    return Map.of(
+        "teams",
+        d.db.queryForList("SELECT id,name FROM project_team WHERE project_id=? ORDER BY id", p),
+        "members",
+        d.db.queryForList(
+            """
+SELECT CAST(m.id AS CHAR) id,m.user_id,u.nickname,u.username,u.enabled,m.role,
+(SELECT GROUP_CONCAT(d.duty) FROM project_member_duty d WHERE d.member_id=m.id) duties,
+(SELECT GROUP_CONCAT(tm.team_id ORDER BY tm.is_main DESC) FROM project_team_member tm JOIN project_team t ON tm.team_id=t.id WHERE tm.user_id=u.id AND t.project_id=m.project_id) teams
+FROM project_member m JOIN user u ON m.user_id=u.id WHERE m.project_id=? ORDER BY FIELD(m.role,'OWNER','DEVELOPER','GUEST'),u.nickname
+""",
+            p),
+        "categories",
+        d.db.queryForList("SELECT id,name FROM doc_category WHERE project_id=? ORDER BY name", p));
+  }
+
+  record Team(String name) {}
+
+  @PostMapping("/projects/{p}/teams")
+  public void createTeam(@PathVariable long p, @RequestBody Team team) {
+    d.write(p);
+    require(filled(team.name()), "请输入小组名称");
+    d.db.update("INSERT INTO project_team(project_id,name) VALUES(?,?)", p, team.name().trim());
+    d.log("NEW_TEAM", p);
+  }
+
+  @PutMapping("/projects/{p}/teams/{id}")
+  public void rename(@PathVariable long p, @PathVariable long id, @RequestBody Team team) {
+    d.write(p);
+    require(filled(team.name()), "请输入小组名称");
+    d.same("project_team", p, id);
+    d.db.update("UPDATE project_team SET name=? WHERE id=?", team.name().trim(), id);
+    d.log("RENAME_TEAM", id);
+  }
+
+  @DeleteMapping("/projects/{p}/teams/{id}")
+  public void remove(@PathVariable long p, @PathVariable long id) {
+    d.write(p);
+    d.same("project_team", p, id);
+    require(
+        !d.any("SELECT 1 FROM issue WHERE team_id=? AND completed_time IS NULL", id), "请先转移未完成工作");
+    d.db.update("DELETE FROM project_team_member WHERE team_id=?", id);
+    d.db.update("DELETE FROM project_team WHERE id=?", id);
+    d.log("DELETE_TEAM", id);
+  }
+
+  void add(long p, long team, long user, boolean main) {
+    if (main)
+      d.db.update(
+          "UPDATE project_team_member tm JOIN project_team t ON t.id=tm.team_id SET tm.is_main=0"
+              + " WHERE tm.user_id=? AND t.project_id=?",
+          user,
+          p);
+    d.db.update(
+        "INSERT INTO project_team_member(team_id,user_id,is_main) VALUES(?,?,?) ON DUPLICATE KEY"
+            + " UPDATE is_main=?",
+        team,
+        user,
+        main,
+        main);
+  }
+
+  record Member(long userId, boolean main) {}
+
+  @PostMapping("/teams/{id}/members")
+  public void join(@PathVariable long id, @RequestBody Member m) {
+    long p = num(d.one("SELECT project_id FROM project_team WHERE id=?", id).get("project_id"));
+    d.write(p);
+    require(filled(d.role(p, m.userId())), "成员不属于此项目");
+    add(p, id, m.userId(), m.main());
+    d.log("TEAM_MEMBER", m.userId());
+  }
+
+  @DeleteMapping("/teams/{id}/members/{u}")
+  public void leave(@PathVariable long id, @PathVariable long u) {
+    d.write(num(d.one("SELECT project_id FROM project_team WHERE id=?", id).get("project_id")));
+    d.db.update("DELETE FROM project_team_member WHERE team_id=? AND user_id=?", id, u);
+    d.log("TEAM_REMOVE", u);
+  }
+
+  void setDuties(long id, List<String> values) {
+    require(values != null && DUTIES.containsAll(values), "无效职责");
+    d.db.update("DELETE FROM project_member_duty WHERE member_id=?", id);
+    for (var name : new HashSet<>(values))
+      d.db.update("INSERT INTO project_member_duty VALUES(?,?)", id, name);
+    d.log("DUTIES", id);
+  }
+
+  @PutMapping("/projects/{p}/members/{mid}/duties")
+  public void duties(@PathVariable long p, @PathVariable long mid, @RequestBody List<String> list) {
+    d.owner(p);
+    d.same("project_member", p, mid);
+    require(
+        d.any("SELECT 1 FROM project_member WHERE id=? AND role='DEVELOPER'", mid),
+        "只能为普通项目成员设置职责");
+    setDuties(mid, list);
+  }
+}

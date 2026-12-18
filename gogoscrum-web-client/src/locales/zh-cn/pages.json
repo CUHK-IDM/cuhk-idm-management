@@ -1,0 +1,1157 @@
+{
+  "meta": {
+    "keywords": "免费,scrum,agile,backlog,敏捷,看板,软件开发,bug管理,任务,迭代",
+    "description": "开源轻量级Scrum敏捷管理工具，从待办事项列表到迭代任务看板、Bug跟踪和燃尽图报表，轻松管理Scrum敏捷开发流程的所有环节。",
+    "title": "gogoscrum - 开源轻量级免费Scrum敏捷项目管理工具"
+  },
+  "common": {
+    "slogan": "开源轻量级敏捷项目管理工具",
+    "empty": "暂无数据",
+    "back": "返回",
+    "close": "关闭",
+    "create": "创建",
+    "update": "更新",
+    "edit": "修改",
+    "details": "详情",
+    "copy": "复制",
+    "preview": "预览",
+    "refresh": "刷新",
+    "delete": "删除",
+    "cancel": "取消",
+    "unlink": "移除",
+    "upload": "上传",
+    "download": "下载",
+    "save": "保存",
+    "ok": "确定",
+    "done": "完成",
+    "actions": "操作",
+    "selectAll": "全选",
+    "restoreDefault": "默认",
+    "move": "移至",
+    "expand": "展开",
+    "collapse": "收起",
+    "rename": "重命名",
+    "uploading": "正在上传",
+    "more": "更多",
+    "pageSize": "每页条数",
+    "createdBy": "创建者",
+    "updatedBy": "更新者",
+    "createdTime": "创建时间",
+    "updatedTime": "更新时间",
+    "msg": {
+      "formValidationFail": "请填写必要的表单信息",
+      "h5NotSupported": "目前暂不支持手机端看板，请切换至电脑端查看",
+      "shortcutKeys": "Esc放弃编辑, Ctrl + 回车键快捷提交",
+      "uploadFailed": "文件上传失败",
+      "pickedItems": "已选中 {count} 条",
+      "fileSizeLimit": "文件大小不能超过 {maxSize}",
+      "tooManyFiles": "一次上传文件不能超过 {maxCount} 个",
+      "delFileConfirmTitle": "删除文件",
+      "delFileConfirmMsg": "您即将删除文件 <strong class=\"red\">\"{name}\"</strong>，文件删除后无法恢复，是否继续？",
+      "delFileSuccess": "文件已删除",
+      "createdTip": "{nickname} 创建于 {time}",
+      "updatedTip": "{nickname} 更新于 {time}",
+      "copiedSuccess": "复制成功"
+    },
+    "filter": {
+      "totalElements": "共 {count} 条",
+      "matchedResults": "{count} 个符合条件的结果",
+      "noMatch": "没有匹配的结果",
+      "tooManyMatches": "匹配结果过多，请细化搜索条件"
+    }
+  },
+  "uploader": {
+    "uploaderDesc": "将文件拖到此处，或点击选择文件上传",
+    "switchToCardView": "切换到卡片视图",
+    "switchToTableView": "切换到表格视图",
+    "thumbnail": "缩略图"
+  },
+  "homepage": {
+    "header": {
+      "signin": "登录",
+      "signup": "注册",
+      "opensource": "开源",
+      "academy": "学习"
+    },
+    "start": "开始使用",
+    "intro": "从待办事项列表到迭代任务看板、Bug跟踪、项目文件管理和燃尽图报表，轻松管理Scrum敏捷软件开发流程的所有环节。",
+    "board": {
+      "title": "迭代看板",
+      "intro": "以看板为协作核心，领取任务、拖动更新状态、开展每日站会，团队成员随时保持信息同步。"
+    },
+    "issue": {
+      "title": "任务管理",
+      "intro": "添加标签、上传截图或附件、关联到其它任务、添加评论、任务变更历史记录一目了然。"
+    },
+    "backlog": {
+      "title": "待办列表",
+      "intro": "按照优先级自动排序，轻松梳理项目需求和任务。"
+    },
+    "file": {
+      "title": "文件管理",
+      "intro": "创建文件夹并上传原型、设计稿等附件，统一管理项目中的各类资料。"
+    },
+    "doc": {
+      "title": "Wiki文档",
+      "intro": "项目需求说明、会议记录等Wiki内容随时记录，以便团队成员共享信息。"
+    },
+    "chart": {
+      "title": "统计图表",
+      "intro": "迭代燃尽图、速率图和累积流图，一眼便知项目进展是否符合预期。"
+    },
+    "testing": {
+      "title": "测试管理",
+      "intro": "完整的测试管理流程，从测试用例到测试计划执行，确保高质量的软件交付。"
+    },
+    "startnow": {
+      "title": "现在就开始使用 gogoscrum",
+      "intro": "以开发团队为中心的Scrum工具，协助Scrum团队轻松高效完成工作。"
+    },
+    "footer": {
+      "company": "版权所有 © 杭州拾米网络科技有限公司"
+    }
+  },
+  "opensource": {
+    "title": "源码开放计划",
+    "intro": "gogoscrum是轻量级敏捷项目管理工具，遵循Scrum敏捷实践，为敏捷软件开发团队量身打造。系统基于Java语言和Spring Boot框架，前端采用Vue 3开发，现已开源至GitHub和码云Gitee平台，欢迎开发者克隆代码库并给项目标星。",
+    "download": {
+      "title": "一分钟本地部署",
+      "intro": "1. 下载安装包，解压缩至本地目录 <br/>2. 运行 'docker compose up' 启动服务 <br/>3. 访问 http://localhost 开始体验 gogoscrum"
+    },
+    "demo": {
+      "title": "演示站点",
+      "intro": "访问演示站点，体验 gogoscrum 完整功能 <br/>登录账号：demo，登录密码：demo1234",
+      "desc": "演示站点数据定期清理，登录后可创建新项目和任务。",
+      "btnLable": "演示站"
+    },
+    "footer": {
+      "company": "版权所有 © 杭州拾米网络科技有限公司"
+    }
+  },
+  "signin": {
+    "title": "用户登录",
+    "username": "用户名",
+    "password": "密码",
+    "btn": "登录",
+    "rememberme": "10天内免登录",
+    "signup": "注册",
+    "signinwith": "以其它方式快捷登录",
+    "msg": {
+      "missingUsername": "请输入用户名",
+      "missingPassword": "请输入密码",
+      "badCrendential": "用户名或者密码错误"
+    },
+    "loginWithWeChart": "微信扫一扫登录"
+  },
+  "signup": {
+    "title": "用户注册",
+    "username": "输入用户名",
+    "password": "输入密码",
+    "repeat": "确认密码",
+    "btn": "立即注册",
+    "alreadyHasAccount": "已有账号？",
+    "signin": "去登录",
+    "signupwith": "以其它方式快捷注册",
+    "agreeTerms": "注册即表示同意",
+    "termsOfService": "《用户服务条款》",
+    "termsDialogTitle": "gogoscrum 用户服务条款",
+    "disabledTitle": "暂不开放用户注册",
+    "disabledDesc": "当前系统已关闭自助注册，请联系管理员开通账号。",
+    "msg": {
+      "pwdNotTheSame": "两次输入密码不一致",
+      "missingUsername": "请输入用户名",
+      "missingPassword": "请输入密码",
+      "invalidUsername": "用户名长度4-16个字符，大小写字母或下划线",
+      "invalidPassword": "密码长度为8-20个字符，至少包含字母和数字",
+      "success": "注册成功，欢迎使用gogoscrum"
+    }
+  },
+  "baseLayout": {
+    "header": {
+      "project": {
+        "placeholder": "请选择项目",
+        "showAll": "我的全部项目"
+      },
+      "sprint": {
+        "placeholder": "请选择迭代"
+      },
+      "newProject": "新建项目",
+      "newSprint": "新建迭代",
+      "listSprints": "管理迭代",
+      "projectMember": "项目成员",
+      "fullScreen": "全屏显示",
+      "filter": "筛选",
+      "theme": {
+        "title": "看板样式",
+        "classic": "经典",
+        "clean": "简洁",
+        "sticky-note": "彩色贴纸",
+        "miniMode": "迷你卡片",
+        "dark": "黑暗模式"
+      },
+      "editProject": "修改项目",
+      "editSprint": "修改迭代",
+      "backlog": "待办列表",
+      "issues": "全部任务",
+      "testCases": "测试用例",
+      "files": "文件",
+      "docs": "文档",
+      "burndown": "燃尽图",
+      "projectDetails": "项目详情",
+      "myProjects": "我的项目",
+      "profile": "个人设置",
+      "adminConsole": "管理后台",
+      "signout": "退出登录",
+      "filterPopover": {
+        "mineOnly": "只显示我的任务",
+        "dueTimePast": "已截止的任务",
+        "clear": "清空筛选条件"
+      }
+    },
+    "body": {
+      "firstProject": "快来创建你的第一个项目吧",
+      "newProject": "新建项目"
+    }
+  },
+  "projectLayout": {
+    "returnToBoard": "返回看板",
+    "menu": {
+      "sprint": "迭代",
+      "backlog": "待办列表",
+      "issue": "任务",
+      "file": "文件",
+      "doc": "文档",
+      "testing": "测试",
+      "testCase": "测试用例",
+      "testPlan": "测试计划",
+      "testRun": "执行记录",
+      "testReport": "测试报告",
+      "charts": "图表",
+      "burndown": "燃尽图",
+      "velocity": "速率图",
+      "cumulative": "累积流图",
+      "setting": "设置",
+      "projectDetails": "项目详情",
+      "component": "功能模块",
+      "tag": "标签",
+      "more": "更多",
+      "invitation": "邀请记录"
+    }
+  },
+  "board": {
+    "group": {
+      "dragToMove": "拖动对列表排序",
+      "issueCount": "{issueCount} 个任务",
+      "newIssue": "新建任务",
+      "rename": "重命名",
+      "releaseNotes": "生成发布日志",
+      "sortBy": "排序",
+      "moveAll": "全部移至",
+      "expandAll": "全部展开",
+      "collapseAll": "全部收起",
+      "new": "新建列表"
+    },
+    "release": {
+      "dialogTitle": "发布日志",
+      "pageTitle": "{sprintName}发布日志 ({releaseDate})",
+      "feature": "新增",
+      "enhance": "优化",
+      "fix": "修复",
+      "copy": "复制",
+      "copied": "发布日志已复制到剪贴板"
+    },
+    "msg": {
+      "issueDeleted": "任务删除成功",
+      "issueCopied": "任务复制成功",
+      "socketMsg": {
+        "issueChanged": "{nickname} 刚刚{action}了任务 <span class=\"issue-code\">{code}</span>",
+        "issueSeqChanged": "{nickname} 更新了 “{group}” 中的任务顺序",
+        "groupChanged": "{nickname} 刚刚{action}了列表 “{name}”",
+        "groupSeqChanged": "{nickname} 更新了列表顺序"
+      }
+    }
+  },
+  "issueFastEdit": {
+    "namePlaceholder": "输入任务标题创建新任务",
+    "msg": {
+      "created": "任务创建成功"
+    }
+  },
+  "issueRow": {
+    "assignee": "执行者：{assignee}"
+  },
+  "issueCard": {
+    "assignee": "执行者",
+    "assignToMe": "分配给我",
+    "unassign": "移除执行者",
+    "move": "移动至",
+    "dueTime": "任务截止时间",
+    "dueTimePast": "已超过截止时间",
+    "dueTimeAlmost": "截止时间小于24小时",
+    "links": "{count} 个关联任务",
+    "files": "{count} 个附件",
+    "comments": "{count} 条评论",
+    "msg": {
+      "delIssueConfirmTitle": "删除任务",
+      "delIssueConfirmMsg": "您即将删除任务 <strong class=\"red\">\"{issueName}\"</strong>，任务删除后无法恢复，是否继续？"
+    }
+  },
+  "issueEdit": {
+    "titleNew": "新建{typeName}",
+    "copyCode": "复制任务编号",
+    "name": "名称",
+    "namePlaceholder": "请输入任务标题",
+    "remark": "描述",
+    "remarkPlaceholder": "请输入任务描述",
+    "markdownSupported": "支持Markdown语法",
+    "assignee": "执行者",
+    "createdBy": "创建者",
+    "createdTime": "创建时间",
+    "assigneePlaceholder": "选择任务执行者",
+    "status": "状态",
+    "statusPlaceholder": "设置任务状态",
+    "issueType": "类型",
+    "issueTypePlaceholder": "设置任务类型",
+    "sprint": "迭代",
+    "sprintPlaceholder": "设置迭代",
+    "priority": "优先级",
+    "priorityPlaceholder": "设置任务优先级",
+    "testCase": "测试用例",
+    "testCasePlaceholder": "关联测试用例",
+    "testPlan": "测试计划",
+    "testPlanPlaceholder": "关联测试计划",
+    "tag": "标签",
+    "dueTime": "截止时间",
+    "dueTimePlaceholder": "选择日期和时间",
+    "component": "功能模块",
+    "componentPlaceholder": "选择功能模块",
+    "tagPlaceholder": "请选择或创建标签",
+    "newTag": "新建标签 ...",
+    "files": "附件",
+    "uploaderPlacehoder": "将文件拖到此处，或点击选择文件",
+    "uploaderPasteHere": "按{ctrlKey} + V键可以直接粘贴文件上传",
+    "uploaderFieldTip": "拖放或选择文件上传，等待2秒可直接粘贴上传",
+    "links": "关联任务",
+    "addLink": "添加关联",
+    "delLink": "解除关联",
+    "issueSelectorPlaceholder": "输入关键字搜索相关任务",
+    "issueSelectorNoMatch": "无匹配结果",
+    "comments": "评论",
+    "commentPlaceholder": "请输入评论内容",
+    "ctrlEnter": "Ctrl + 回车键快捷提交",
+    "addComment": "添加评论",
+    "history": "历史",
+    "details": "详情",
+    "msg": {
+      "issueCodeCopied": "任务编号已复制到剪贴板",
+      "missingName": "请输入任务标题",
+      "invalidName": "名称长度不超过500个字符",
+      "missingType": "请选择任务类型",
+      "delIssueConfirmTitle": "删除任务",
+      "delIssueConfirmMsg": "您即将删除任务 <strong class=\"red\">\"{issueName}\"</strong>，任务删除后无法恢复，是否继续？",
+      "issueUpdated": "任务修改成功",
+      "issueCreated": "任务添加成功",
+      "issueDeleted": "任务删除成功",
+      "fileSizeLimit": "文件大小不能超过100M",
+      "delFileConfirmTitle": "删除附件",
+      "delFileConfirmMsg": "您即将删除附件，附件删除后无法恢复，是否继续？",
+      "fileDeleted": "附件删除成功",
+      "delCommentConfirmTitle": "删除评论",
+      "delCommentConfirmMsg": "您即将删除评论，评论删除后无法恢复，是否继续？",
+      "commentDeleted": "评论删除成功",
+      "commentUpdated": "评论修改成功",
+      "commentCreated": "评论添加成功",
+      "missingComment": "请填写评论内容",
+      "linkCreated": "任务关联成功",
+      "unlinkConfirmTitle": "解除关联",
+      "unlinkConfirmMsg": "您即将解除任务之间的关联，是否继续？",
+      "linkDeleted": "解除任务关联成功",
+      "tooManyFilesPasted": "一次粘贴不能超过5个文件"
+    }
+  },
+  "issueGroupEdit": {
+    "titleEdit": "修改列表",
+    "titleNew": "新建列表",
+    "name": "名称",
+    "msg": {
+      "nameMissing": "请输入列表名称",
+      "nameInvalid": "列表名称长度为1-40个字符",
+      "delConfirmTitle": "删除列表",
+      "delConfirmMsg": "您即将删除列表 <strong class=\"red\">\"{groupName}\"</strong>，列表中的任务将被移至待处理列，列表删除后无法恢复，是否继续？",
+      "editSuccess": "列表更新成功",
+      "createSuccess": "列表创建成功",
+      "deleteSuccess": "列表删除成功"
+    }
+  },
+  "editProject": {
+    "titleEdit": "修改项目",
+    "titleNew": "新建项目",
+    "titleDetails": "项目详情",
+    "name": "名称",
+    "code": "代码",
+    "codeTips": "3-6个大写字母，用于生成任务唯一代码，例如项目代码为\"ABC\"，则该项目下的任务代码将依次为\"ABC-1\"，\"ABC-2\"",
+    "avatar": "头像",
+    "uploadAvatar": "上传",
+    "changeAvatar": "修改",
+    "description": "描述",
+    "duration": "起止时间",
+    "to": "至",
+    "owner": "所有者",
+    "status": "状态",
+    "active": "正常",
+    "msg": {
+      "nameMissing": "请输入项目名称",
+      "nameInvalid": "项目名称长度为1-40个字符",
+      "codeMissing": "请输入项目代码",
+      "codeInvalid": "项目代码长度为3-6个字母",
+      "delConfirmTitle": "删除项目",
+      "delConfirmMsg": "您即将删除项目 <strong class=\"red\">\"{projectName}\"</strong>，删除后该项目下的所有数据将被清除，并且不可恢复，是否继续？",
+      "delSuccess": "项目删除成功",
+      "editSuccess": "项目更新成功",
+      "createSuccess": "项目创建成功",
+      "avatarUpdated": "项目头像更新成功",
+      "avatarTooLarge": "头像文件大小不能超过1M",
+      "delAvatarConfirmTitle": "删除项目头像",
+      "delAvatarConfirmMsg": "您即将删除项目头像，删除后无法恢复，是否继续？",
+      "delAvatarSuccess": "项目头像删除成功"
+    }
+  },
+  "transferProject": {
+    "dialogTitle": "移交项目",
+    "owner": "所有者",
+    "ownerPlaceholder": "请选择新的所有者",
+    "quit": "移交后退出该项目",
+    "msg": {
+      "ownerMissing": "请选择新的项目所有者",
+      "transferConfirmTitle": "确认移交",
+      "transferConfirmMsg": "您正在将项目 <strong class=\"red\">“{projectName}”</strong> 移交给 <strong>{newOwnerName}</strong>，项目移交后您将不再拥有该项目的管理权限，是否继续？",
+      "transferSuccess": "项目移交成功",
+      "transferAndQuitSuccess": "项目移交成功并已退出该项目"
+    }
+  },
+  "editSprint": {
+    "titleEdit": "修改迭代",
+    "titleNew": "创建迭代",
+    "name": "迭代名称",
+    "timeRange": "起止时间",
+    "startTime": "开始日期",
+    "endTime": "结束日期",
+    "timeRangeTips": "短期项目（少于2个月）建议每周一个迭代，长期项目建议每两周一个迭代",
+    "goal": "迭代目标",
+    "msg": {
+      "nameMissing": "请输入迭代标题",
+      "nameInvalid": "迭代名称长度为1-100个字符",
+      "editSuccess": "迭代更新成功",
+      "createSuccess": "迭代创建成功",
+      "delConfirmTitle": "删除迭代",
+      "delConfirmMsg": "您即将删除迭代 <strong class=\"red\">\"{sprintName}\"</strong>，迭代删除后无法恢复，该迭代中的所有任务将被移至项目待办列表中，是否继续？",
+      "delSuccess": "迭代删除成功"
+    }
+  },
+  "tagEdit": {
+    "titleEdit": "修改标签",
+    "titleNew": "创建标签",
+    "name": "名称",
+    "color": "颜色",
+    "preview": "预览",
+    "msg": {
+      "nameMissing": "请输入标签名称",
+      "nameInvalid": "长度不超过20个字符",
+      "editSuccess": "标签更新成功",
+      "createSuccess": "标签创建成功"
+    }
+  },
+  "projectMember": {
+    "title": "项目成员",
+    "invite": "邀请成员",
+    "onlyOwnerCanInvite": "仅项目所有者可以邀请新成员",
+    "noProjectSelected": "未选中项目",
+    "owner": "所有者",
+    "developer": "成员",
+    "guest": "访客",
+    "setting": "设置",
+    "remove": "移除",
+    "setAsGuest": "设为访客",
+    "setAsDeveloper": "设为成员",
+    "quitProject": "退出项目",
+    "quitConfirmTitle": "退出项目",
+    "quitConfirmMsg": "您即将退出项目“{projectName}”，退出后将无法继续访问该项目，是否继续？",
+    "quitSuccess": "您已退出“{projectName}”项目"
+  },
+  "userPicker": {
+    "tabSelectUser": "选择用户",
+    "searchPlaceholder": "搜索用户名或昵称",
+    "tabShare": "分享链接",
+    "inviteAsGuest": "邀请为访客",
+    "inviteAsDeveloper": "邀请为成员",
+    "expiry": "链接有效期至 {expiry}",
+    "neverExpiry": "链接永久有效期",
+    "copyLink": "复制链接",
+    "threeDays": "3天",
+    "sevenDays": "7天",
+    "thirtyDays": "30天",
+    "neverExpire": "永久",
+    "msg": {
+      "cannotRemoveOwner": "项目所有者无法移除",
+      "invitationMsg": "{currentUser} 邀请你加入“{projectName}”项目：{url}，",
+      "expire": "链接有效期至 {expiry}",
+      "neverExpire": "链接永久有效",
+      "linkCopied": "链接复制成功"
+    },
+    "invitationValidity": "有效天数"
+  },
+  "sprintList": {
+    "header": {
+      "new": "新建迭代",
+      "count": "{count} 个迭代"
+    },
+    "list": {
+      "name": "迭代名称",
+      "goal": "迭代目标",
+      "startDate": "开始日期",
+      "endDate": "结束日期",
+      "progress": "进度",
+      "progressTooltip": "已完成{doneIssueCount}/{totalIssueCount}",
+      "status": "状态",
+      "emptyMsg": "项目中还没有任何迭代"
+    },
+    "msg": {
+      "delConfirmTitle": "删除迭代",
+      "delConfirmMsg": "您即将删除迭代 <strong class=\"red\">\"{sprintName}\"</strong>，迭代删除后无法恢复，该迭代中的所有任务将被移至项目待办列表中，是否继续？",
+      "delSuccess": "迭代删除成功"
+    }
+  },
+  "backlog": {
+    "noSprint": "项目中无迭代",
+    "issueMoved": "任务已移入 \"{sprintName}\""
+  },
+  "burndown": {
+    "title": "迭代燃尽图",
+    "placeholder": "选择迭代",
+    "actual": "实际",
+    "reference": "参考",
+    "chartByIssue": "按任务数量",
+    "whatIsBurndownChart": "什么是燃尽图？",
+    "burndownExplained": "燃尽图（Burndown Chart）表示在迭代中的每天结束时，迭代所剩余工作量的数量。横轴表示迭代中的日期，纵轴表示任务与缺陷的数量。通过燃尽图可以快速了解迭代中的任务是否按照时间的推进而逐步完成。到迭代结束时，应完成全部的任务。"
+  },
+  "velocityChart": {
+    "title": "迭代速率图",
+    "whatIsVelocityChart": "什么是速率图？",
+    "velocityExplained": "速率图（Velocity Chart）表示团队在每个迭代中所完成的任务与缺陷的数量。通过速率图可以了解团队的生产效率，即平均每个迭代大约能够完成多少工作量。在做迭代计划时，可参考该数值安排迭代中的任务数量。"
+  },
+  "cumulativeFlowChart": {
+    "title": "迭代累积流图",
+    "whatIsCumulative": "什么是累积流图？",
+    "cumulativeExplained": "累积流图（Cumulative flow diagram）表示迭代中的任务状态随时间而变化的情况，可用于跟踪和预测项目的进展情况，也可以借助累积流程图识别潜在的问题和风险。"
+  },
+  "issueList": {
+    "header": {
+      "newIssue": "新建任务",
+      "newBug": "新建缺陷",
+      "export": "导出",
+      "search": "查找任务"
+    },
+    "list": {
+      "code": "编号",
+      "name": "名称",
+      "filesCount": "{count} 个附件",
+      "commentsCount": "{count} 条评论",
+      "linksCount": "{count} 个关联",
+      "component": "功能模块",
+      "priority": "优先级",
+      "sprint": "迭代",
+      "owner": "执行者",
+      "status": "状态",
+      "assignee": "执行者",
+      "assignToMe": "分配给我",
+      "unassign": "移除执行者",
+      "emptyMsg": "项目中还没有任何任务"
+    },
+    "msg": {
+      "issueCopied": "任务 \"{issueName}\" 复制成功",
+      "assigned": "任务 \"{issueCode}\" 的执行者更新为 \"{userNickname}\"",
+      "unassigned": "已移除任务 \"{issueCode}\" 的执行者",
+      "delConfirmTitle": "删除任务",
+      "delConfirmMsg": "您即将删除任务 <strong class=\"red\">\"{issueName}\"</strong>，任务删除后无法恢复，是否继续？",
+      "delSuccess": "任务删除成功"
+    }
+  },
+  "issueFilter": {
+    "title": "任务筛选器",
+    "allIssues": "全部任务",
+    "keyword": "关键字",
+    "actions": {
+      "clear": "清空筛选",
+      "rename": "重命名",
+      "copy": "复制",
+      "delete": "删除",
+      "saveAs": "另存为..."
+    },
+    "edit": {
+      "titleNew": "创建筛选器",
+      "titleEdit": "修改筛选器",
+      "name": "名称"
+    },
+    "msg": {
+      "nameMissing": "请输入筛选器名称",
+      "filterSaved": "筛选器保存成功",
+      "filterUpdated": "筛选器更新成功",
+      "filterCopied": "筛选器复制成功",
+      "filterDeleted": "筛选器已删除",
+      "delConfirmTitle": "删除筛选器",
+      "delConfirmMsg": "您即将删除筛选器 <strong class=\"red\">\"{name}\"</strong>，删除后无法恢复，是否继续？"
+    }
+  },
+  "fileList": {
+    "files": "文件",
+    "file": "文件",
+    "folder": "文件夹",
+    "header": {
+      "newFolder": "新建文件夹",
+      "uploadFile": "上传文件",
+      "folderOrFiles": "{count} 个文件和文件夹",
+      "search": "查找文件"
+    },
+    "list": {
+      "name": "名称",
+      "size": "大小",
+      "creator": "创建者",
+      "creatorTip": "创建者: {nickname}",
+      "createdTime": "创建时间",
+      "noFileInProject": "项目中还没有任何文件",
+      "noFileInFolder": "文件夹中还没有任何内容"
+    },
+    "msg": {
+      "fileMoved": "文件移动成功",
+      "newFolderName": "新文件夹",
+      "fileSaved": "文件保存成功",
+      "delConfirmTitle": "删除{type}",
+      "delFileConfirmMsg": "您即将删除文件 <strong class=\"red\">\"{name}\"</strong>，文件删除后无法恢复，是否继续？",
+      "delFolderConfirmMsg": "您即将删除文件夹 <strong class=\"red\">\"{name}\"</strong> 及其所包含的所有内容，删除后无法恢复，是否继续？",
+      "delSuccess": "{type}删除成功",
+      "fileSizeLimit": "文件大小不能超过100M",
+      "tooManyFilesToUpload": "一次上传不能超过5个文件",
+      "fileUploaded": "文件上传成功"
+    }
+  },
+  "docList": {
+    "header": {
+      "new": "新建文档",
+      "docCount": "{count} 个文档",
+      "search": "查找文档"
+    },
+    "list": {
+      "name": "名称",
+      "publicAccess": "公开访问",
+      "public": "公开",
+      "creator": "创建者",
+      "creatorTip": "创建者: {nickname}",
+      "createdTime": "创建时间",
+      "length": "长度",
+      "noDocInProject": "项目中还没有任何文档"
+    },
+    "msg": {
+      "delConfirmTitle": "删除文档",
+      "delConfirmMsg": "您即将删除文档 <strong class=\"red\">\"{name}\"</strong>，删除后无法恢复，是否继续？",
+      "delSuccess": "文档删除成功"
+    }
+  },
+  "docView": {
+    "header": {
+      "back": "返回列表",
+      "edit": "编辑文档",
+      "lastEdit": "{updatedBy} 最后修改于 {updatedTime}"
+    },
+    "titlePlaceholder": "标题",
+    "defaultTitle": "未命名文档",
+    "breadcrumbRoot": "文档",
+    "docSaved": "文档保存成功",
+    "lastSavedTip": "最后保存于 {updatedTime}",
+    "intoFullScreen": "全屏编辑",
+    "exitFullScreen": "退出全屏",
+    "msg": {
+      "allowPublicAccess": "允许公开访问",
+      "publicAccessTip": "开启公开访问后，任何人（包括非项目成员）都可以查看此文档",
+      "publicAccessEnabled": "文档已设置为公开",
+      "publicAccessDisabled": "文档已设置为私密"
+    }
+  },
+  "tagList": {
+    "header": {
+      "new": "新建标签",
+      "tagCount": "{count} 个标签",
+      "search": "查找标签"
+    },
+    "list": {
+      "name": "名称",
+      "creator": "创建者",
+      "creatorTip": "创建者: {nickname}",
+      "createdTime": "创建时间",
+      "updatedTime": "更新时间",
+      "noTagInProject": "项目中还没有任何标签"
+    },
+    "msg": {
+      "delConfirmTitle": "删除标签",
+      "delConfirmMsg": "您即将删除标签 <strong class=\"red\">\"{name}\"</strong>，删除后无法恢复，是否继续？",
+      "delSuccess": "标签删除成功"
+    }
+  },
+  "invitationList": {
+    "header": {
+      "new": "新建邀请",
+      "invitationCount": "{count} 条邀请记录",
+      "status": "状态",
+      "active": "有效",
+      "inactive": "失效",
+      "search": "查找邀请"
+    },
+    "list": {
+      "code": "邀请码",
+      "invitationType": "类型",
+      "validDays": "有效天数",
+      "creator": "创建者",
+      "creatorTip": "创建者: {nickname}",
+      "createdTime": "创建时间",
+      "expireTime": "过期时间",
+      "joinCount": "加入数",
+      "status": "状态",
+      "noInvitationInProject": "项目中还没有任何邀请记录",
+      "active": "有效",
+      "expired": "已过期",
+      "disabled": "已作废",
+      "neverExpire": "永久有效",
+      "actions": {
+        "copyUrl": "复制邀请",
+        "disable": "作废",
+        "enable": "激活"
+      }
+    },
+    "msg": {
+      "disableConfirmTitle": "作废邀请",
+      "disableConfirmMsg": "您即将作废项目邀请 <strong>\"{code}\"</strong>，作废后用户将无法再通过邀请链接加入项目，是否继续？",
+      "disableSuccess": "邀请已作废",
+      "enableSuccess": "邀请已激活"
+    }
+  },
+  "invitedMemberList": {
+    "title": "加入成员列表",
+    "header": {
+      "name": "昵称",
+      "role": "角色",
+      "joinedTime": "加入时间",
+      "registeredTime": "注册时间"
+    }
+  },
+  "projectList": {
+    "header": {
+      "new": "新建项目",
+      "projectCount": "{count} 个项目",
+      "search": "查找项目"
+    },
+    "list": {
+      "name": "项目名称",
+      "code": "代码",
+      "owner": "所有者",
+      "lastIssueSeq": "任务数",
+      "fileCount": "文件数",
+      "totalFileSize": "总存储",
+      "details": "详情",
+      "transfer": "移交",
+      "quit": "退出",
+      "archive": "归档",
+      "archived": "已归档",
+      "unarchive": "取消归档",
+      "noProject": "你还没有加入任何项目"
+    },
+    "msg": {
+      "archiveSuccess": "项目 \"{projectName}\" 归档成功",
+      "unarchiveSuccess": "项目 \"{projectName}\" 取消归档成功",
+      "delConfirmTitle": "删除项目",
+      "delConfirmMsg": "您即将删除项目 <strong class=\"red\">\"{projectName}\"</strong>，删除后该项目下的所有数据将被清除，并且不可恢复，是否继续？",
+      "delSuccess": "项目 \"{projectName}\" 删除成功"
+    }
+  },
+  "componentList": {
+    "header": {
+      "new": "新建模块",
+      "expand": "全部展开",
+      "collapse": "全部收起"
+    },
+    "list": {
+      "name": "名称",
+      "creator": "创建者",
+      "creatorTip": "{nickname} 创建于 {createdTime}",
+      "newSub": "子模块",
+      "emptyMsg": "项目中还没有任何功能模块"
+    },
+    "edit": {
+      "titleNew": "新建模块",
+      "titleEdit": "修改模块",
+      "name": "名称"
+    },
+    "msg": {
+      "delConfirmTitle": "删除模块",
+      "delConfirmMsg": "您即将删除模块 <strong class=\"red\">\"{name}\"</strong>，删除后无法恢复。该模块下的任务将被移动到父模块下，是否继续？",
+      "delSuccess": "模块 \"{name}\" 删除成功",
+      "nameMissing": "请填写模块名称",
+      "updateSuccess": "模块更新成功",
+      "createSuccess": "模块新建成功"
+    }
+  },
+  "invitationRedirect": {
+    "joining": "正在加入项目",
+    "joinSucess": "成功加入 \"{projectName}\" 项目"
+  },
+  "loginRedirect": {
+    "title": "绑定已有账号",
+    "username": "用户名",
+    "password": "密码",
+    "missingUsername": "请输入用户名",
+    "missingPassword": "请输入密码",
+    "signingIn": "正在登录，请稍等...",
+    "creatingAccount": "正在创建账号，请稍等...",
+    "signinFailed": "登录失败，请重试",
+    "bindConfirmTitle": "是否绑定已有账号？",
+    "bindConfirmCancle": "不绑定，创建新账号",
+    "bindConfirmMsg": "是否需要和已有账号绑定？绑定后可通过已有账号进行登录",
+    "goToBind": "去绑定",
+    "bind": "绑定",
+    "bindSuccess": "账号绑定成功",
+    "createSuccess": "账号创建并登录成功"
+  },
+  "userInfo": {
+    "title": "个人设置",
+    "profile": {
+      "title": "用户信息",
+      "username": "用户名",
+      "usernameNotEditable": "用户名不可更改",
+      "usernameTip": "用户名长度4-16个字符，大小写字母或下划线。用户名仅限修改一次，请谨慎操作。",
+      "avatar": "头像",
+      "nickname": "昵称"
+    },
+    "password": {
+      "title": "修改密码",
+      "oldPwd": "旧密码",
+      "newPwd": "新密码",
+      "repeat": "确认密码"
+    },
+    "oauth": {
+      "title": "第三方登录",
+      "notBound": "未绑定",
+      "unbind": "解绑",
+      "unbindConfirmTitle": "解绑第三方登录",
+      "unbindConfirmMsg": "您即将解绑 <strong class=\"red\">{provider}</strong> 第三方登录，解绑后将无法通过该第三方账号进行登录，是否继续？",
+      "unbindSuccess": "第三方登录解绑成功"
+    },
+    "msg": {
+      "pwdNotSame": "两次输入的新密码不一致",
+      "missingUsername": "请输入用户名",
+      "invalidUsername": "用户名长度4-16个字符，大小写字母或下划线",
+      "missingNickname": "昵称不能为空",
+      "invalidNickname": "昵称长度最长16个字符，可以包括大小写字母或下划线，中文以及emoji",
+      "missingOldPwd": "请输入旧密码",
+      "missingNewPwd": "请输入新密码",
+      "invalidPwd": "密码长度为8-20个字符，至少包含字母和数字",
+      "repeatPwd": "请再输一遍新密码",
+      "profileUpdated": "用户信息更新成功",
+      "pwdUpdated": "密码修改成功，请重新登录",
+      "pwdUpdateFail": "密码修改失败",
+      "avatarTooLarge": "头像文件大小不能超过1M",
+      "avatarUpdated": "用户头像更新成功",
+      "delAvatarConfirmTitle": "删除用户头像",
+      "delAvatarConfirmMsg": "您即将删除用户头像，删除后无法恢复，是否继续？",
+      "delAvatarSuccess": "用户头像删除成功"
+    }
+  },
+  "test": {
+    "case": {
+      "edit": {
+        "title": {
+          "new": "新建测试用例",
+          "edit": "修改测试用例"
+        },
+        "version": "版本 {version}",
+        "latestVersion": "最新版本",
+        "name": "名称",
+        "type": "类型",
+        "automated": "自动化",
+        "component": "功能模块",
+        "priority": "优先级",
+        "owner": "负责人",
+        "ownerPlaceholder": "选择负责人",
+        "description": "备注",
+        "preconditions": "前置条件",
+        "steps": {
+          "label": "测试步骤",
+          "description": "步骤描述",
+          "expectation": "预期结果",
+          "empty": "测试步骤为空，请添加测试步骤",
+          "add": "添加步骤",
+          "insert": "插入步骤",
+          "moveUp": "上移",
+          "moveDown": "下移"
+        },
+        "files": "附件",
+        "filesEmpty": "用例中暂无附件",
+        "uploaderDesc": "将文件拖到此处，或点击选择文件上传",
+        "msg": {
+          "oldVersion": "当前查看的测试用例为旧版本",
+          "nameMissing": "请输入用例名称",
+          "createSuccess": "测试用例创建成功",
+          "updateSuccess": "测试用例更新成功",
+          "delConfirmTitle": "删除测试用例",
+          "delConfirmMsg": "您即将删除测试用例 <strong class=\"red\">\"{caseName}\"</strong>，删除后无法恢复，是否继续？",
+          "delSuccess": "测试用例删除成功"
+        }
+      },
+      "details": {
+        "title": "测试用例详情",
+        "tabRuns": "执行记录",
+        "tabBugs": "相关缺陷",
+        "noBugs": "暂无相关缺陷"
+      },
+      "list": {
+        "filter": {
+          "new": "新建用例",
+          "import": "导入",
+          "export": "导出",
+          "totalElements": "{count} 个测试用例",
+          "search": "查找用例"
+        },
+        "header": {
+          "code": "编号",
+          "name": "名称",
+          "type": "类型",
+          "priority": "优先级",
+          "owner": "负责人",
+          "creator": "创建者",
+          "latestRunStatus": "最近执行"
+        },
+        "table": {
+          "creatorTip": "{nickname} 创建于 {createdTime}",
+          "latestRunTip": "{nickname} 于 {latestRunTime} 执行",
+          "emptyMsg": "项目中还没有任何测试用例",
+          "run": "执行"
+        },
+        "msg": {
+          "caseCopied": "测试用例复制成功"
+        }
+      },
+      "importDialog": {
+        "title": "导入测试用例",
+        "downloadTemplate": "下载Excel模版",
+        "fileLabel": "选择文件",
+        "chooseFile": "选择Excel文件",
+        "tip": "支持 .xls/.xlsx 文件，不超过1000行",
+        "progress": "进度",
+        "validationErrors": "校验结果",
+        "validationErrorsTitle": "校验错误（{count}条）",
+        "row": "行号",
+        "tooManyFiles": "一次只能选择 1 个文件",
+        "titleRequired": "标题为必填项",
+        "invalidType": "类型不合法：{value}",
+        "invalidPriority": "优先级不合法：{value}",
+        "componentNotFound": "功能模块不存在：{value}",
+        "ownerNotFound": "负责人不存在：{value}",
+        "missingProject": "缺少项目参数，请刷新后重试",
+        "parsing": "正在解析Excel...",
+        "noData": "未找到可导入的数据",
+        "importing": "正在导入...",
+        "done": "导入完成",
+        "success": "导入成功",
+        "failed": "导入失败",
+        "import": "开始导入"
+      }
+    },
+    "plan": {
+      "edit": {
+        "title": {
+          "new": "新建计划",
+          "edit": "修改计划"
+        },
+        "name": "计划名称",
+        "type": "测试类型",
+        "typePlaceholder": "选择类型",
+        "owner": "负责人",
+        "ownerPlaceholder": "选择负责人",
+        "startDate": "开始日期",
+        "endDate": "结束日期",
+        "msg": {
+          "nameMissing": "请输入测试计划名称",
+          "createSuccess": "测试计划创建成功",
+          "updateSuccess": "测试计划更新成功",
+          "cloneSuccess": "测试计划复制成功",
+          "delConfirmTitle": "删除测试计划",
+          "delConfirmMsg": "您即将删除测试计划 <strong class=\"red\">\"{planName}\"</strong>，删除后无法恢复，是否继续？",
+          "delSuccess": "测试计划删除成功"
+        }
+      },
+      "details": {
+        "title": "测试计划详情",
+        "caseCount": "用例总数",
+        "executedCount": "执行用例",
+        "progress": "测试进度",
+        "tabCases": "测试用例",
+        "tabBugs": "相关缺陷",
+        "tabReports": "测试报告",
+        "noBugs": "暂无相关缺陷"
+      },
+      "items": {
+        "add": "关联用例",
+        "newRun": "新建执行",
+        "startRun": "开始执行",
+        "continueRun": "继续执行",
+        "caseDetails": "用例详情",
+        "emptyMsg": "计划中还没有关联任何用例",
+        "msg": {
+          "delConfirmTitle": "取消关联用例",
+          "delConfirmMsg": "您即将从测试计划中移除测试用例 <strong class=\"red\">\"{caseName}\"</strong>，移除后该测试用例的执行结果将不会用于生成该计划的测试报告，是否继续？",
+          "delSuccess": "取消关联成功",
+          "addSuccess": "关联用例成功"
+        }
+      },
+      "list": {
+        "filter": {
+          "new": "新建计划",
+          "totalElements": "{count} 个测试计划",
+          "search": "查找计划"
+        },
+        "header": {
+          "name": "名称",
+          "type": "类型",
+          "owner": "负责人",
+          "progress": "测试进度"
+        },
+        "table": {
+          "creatorTip": "{nickname} 创建于 {createdTime}",
+          "progressTip": "已执行 {executedCount} / {caseCount} 条用例",
+          "emptyMsg": "项目中还没有任何测试计划"
+        }
+      },
+      "selector": {
+        "placeholder": "选择测试计划"
+      }
+    },
+    "run": {
+      "titleNew": "创建测试执行记录",
+      "titleEdit": "修改测试执行记录",
+      "newRun": "重新执行",
+      "steps": {
+        "status": "步骤状态",
+        "result": "实际结果",
+        "resultPlaceholder": "请输入步骤实际结果"
+      },
+      "result": "执行结果备注",
+      "resultPlaceholder": "请输入实际执行结果备注",
+      "status": "用例执行结果",
+      "files": "附件",
+      "raiseBug": "提Bug",
+      "previous": "上一条",
+      "next": "下一条",
+      "createdTime": "创建时间：{ timestamp }",
+      "updatedTime": "更新时间：{ timestamp }",
+      "msg": {
+        "statusRequired": "请选择用例执行结果",
+        "createdSuccess": "测试执行记录创建成功",
+        "updatedSuccess": "测试执行记录更新成功"
+      },
+      "list": {
+        "caseBasics": "用例基本信息",
+        "title": "执行记录",
+        "filter": {
+          "new": "新建执行",
+          "totalElements": "{count} 条执行记录"
+        },
+        "caseName": "用例名称",
+        "createdTime": "执行时间",
+        "createdBy": "执行者",
+        "version": "用例版本",
+        "planName": "测试计划",
+        "status": "结果",
+        "msg": {
+          "empty": "暂无测试执行记录",
+          "delConfirmTitle": "删除测试执行记录",
+          "delConfirmMsg": "您即将删除创建于 {runTime} 的测试用例 <strong class=\"red\">\"{caseName}\"</strong> 的执行记录，删除后无法恢复，是否继续？",
+          "delSuccess": "测试执行记录删除成功"
+        }
+      }
+    },
+    "report": {
+      "list": {
+        "filter": {
+          "new": "新建报告",
+          "totalElements": "{count} 条测试报告",
+          "search": "查找报告"
+        },
+        "header": {
+          "name": "报告名称",
+          "createdTime": "创建时间",
+          "createdBy": "创建者",
+          "planName": "测试计划"
+        },
+        "msg": {
+          "empty": "暂无测试报告"
+        }
+      },
+      "details": {
+        "titleNew": "新建测试报告",
+        "titleEdit": "测试报告详情",
+        "planName": "测试计划",
+        "testPlanMissing": "测试计划不能为空",
+        "description": "报告总结",
+        "descriptionPlaceholder": "请输入报告总结",
+        "reportName": "报告名称",
+        "reportNameMissing": "报告名称不能为空",
+        "reportNameTemplate": "{planName}测试报告",
+        "startDate": "开始日期",
+        "endDate": "结束日期",
+        "owner": "负责人",
+        "ownerMissing": "请选择负责人",
+        "ownerPlaceholder": "选择负责人",
+        "summary": "报告摘要",
+        "caseCount": "用例总数",
+        "executedCaseCount": "执行用例数",
+        "executionRecordCount": "总执行次数",
+        "failedCaseCount": "失败用例数",
+        "testRate": "测试率",
+        "testRateTip": "测试率 = (执行用例数 / 用例总数) * 100%",
+        "passRate": "通过率",
+        "passRateTip": "通过率 = (通过的用例数 / 用例总数) * 100%",
+        "bugCount": "缺陷总数",
+        "caseList": "测试用例列表",
+        "bugList": "缺陷列表",
+        "noBugs": "暂无相关缺陷",
+        "caseStatisticsTitle": "用例统计",
+        "caseByStatusTitle": "用例按执行结果分布",
+        "executionResult": "执行结果",
+        "count": "数量",
+        "percentage": "占比",
+        "caseNotTested": "未执行",
+        "caseByTypeTitle": "用例按测试类型分布",
+        "testType": "测试类型",
+        "caseWithoutType": "未设置类型",
+        "caseByComponentTitle": "用例按功能模块分布",
+        "component": "功能模块",
+        "caseByExecutorTitle": "用例按执行者分布",
+        "executor": "执行者",
+        "bugStatisticsTitle": "缺陷统计",
+        "bugByPriorityTitle": "缺陷按优先级分布",
+        "priority": "优先级",
+        "bugByStatusTitle": "缺陷按状态分布",
+        "bugStatus": "缺陷状态",
+        "bugByComponentTitle": "缺陷按功能模块分布",
+        "componentNotSet": "未设置模块",
+        "bugByCreatorTitle": "缺陷按创建者分布",
+        "creator": "创建者",
+        "bugByAssigneeTitle": "缺陷按负责人分布",
+        "assignee": "负责人",
+        "assigneeNotSet": "未分配",
+        "createdSuccess": "测试报告创建成功",
+        "updatedSuccess": "测试报告更新成功",
+        "delSuccess": "测试报告删除成功",
+        "delConfirmMsg": "您即将删除测试报告 <strong class=\"red\">\"{reportName}\"</strong>，删除后无法恢复，是否继续？",
+        "delConfirmTitle": "删除测试报告"
+      }
+    }
+  }
+}

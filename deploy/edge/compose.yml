@@ -1,0 +1,75 @@
+name: cuhkidm-management
+x-log: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+services:
+  mysql:
+    image: mysql:8.4.10
+    restart: unless-stopped
+    mem_limit: 480m
+    logging: *logging
+    command: ["--performance-schema=OFF","--max-connections=45","--innodb-buffer-pool-size=96M","--temptable-max-ram=32M","--table-open-cache=512","--mysqlx=OFF"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?required}
+      MYSQL_DATABASE: delivery
+      MYSQL_USER: delivery
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?required}
+      TZ: Asia/Shanghai
+    volumes: [db:/var/lib/mysql]
+    networks: [private]
+    healthcheck:
+      test: ["CMD","mysqladmin","ping","-h","127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 25
+  redis:
+    image: redis:8.8.0
+    restart: unless-stopped
+    mem_limit: 96m
+    logging: *logging
+    networks: [private]
+    command: ["redis-server","--save","","--appendonly","no","--maxmemory","60mb","--maxmemory-policy","allkeys-lru"]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  api:
+    image: eclipse-temurin:21-jre-alpine
+    restart: unless-stopped
+    mem_limit: 680m
+    logging: *logging
+    user: "10001:10001"
+    working_dir: /srv
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    entrypoint: ["java","-Xms96m","-Xmx336m","-XX:+UseSerialGC","-XX:MaxDirectMemorySize=64m","-XX:ActiveProcessorCount=2","-jar","/srv/app.jar"]
+    environment:
+      TZ: Asia/Shanghai
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/delivery?allowPublicKeyRetrieval=true&characterEncoding=UTF8&connectionTimeZone=Asia/Shanghai
+      SPRING_DATASOURCE_USERNAME: delivery
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?required}
+      SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: 12
+      SPRING_DATA_REDIS_HOST: redis
+      SECURITY_CONFIG_REMEMBERMEKEY: ${REMEMBER_KEY:?required}
+      BOOTSTRAP_PASSWORD: ${BOOTSTRAP_PASSWORD:-}
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
+      SERVER_SERVLET_SESSION_COOKIE_HTTPONLY: "true"
+      SERVER_TOMCAT_THREADS_MAX: 60
+      LOGGING_LEVEL_COM_SHIMI_GOGOSCRUM: INFO
+    ports: ["127.0.0.1:18988:8080"]
+    networks: [private, edge]
+    volumes:
+      - ./releases/${RELEASE:?required}/app.jar:/srv/app.jar:ro
+      - ./private/files:/lfs
+      - ./private/logs:/srv/logs
+networks:
+  private: {internal: true}
+  edge: {}
+volumes:
+  db: {}

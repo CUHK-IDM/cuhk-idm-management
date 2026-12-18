@@ -1,0 +1,13 @@
+FROM maven:3.9.11-eclipse-temurin-21 AS builder
+WORKDIR /build
+COPY gsf-core-service gsf-core-service
+RUN mvn -B -ntp -f gsf-core-service/pom.xml clean install -Dmaven.test.skip=false
+COPY gogoscrum-rest-service gogoscrum-rest-service
+RUN mvn -B -ntp -f gogoscrum-rest-service/pom.xml clean verify -Pdocker -Dmaven.test.skip=false
+
+FROM eclipse-temurin:21-jre
+WORKDIR /srv
+RUN mkdir -p /lfs /srv/logs && chown -R 10001:10001 /lfs /srv
+COPY --from=builder /build/gogoscrum-rest-service/target/gogoscrum-2.1.0-SNAPSHOT.jar /srv/app.jar
+USER 10001:10001
+ENTRYPOINT ["java","-Xmx1536m","-jar","/srv/app.jar"]

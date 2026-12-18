@@ -1,0 +1,16 @@
+{
+  "name": "gogoscrum-delivery",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "e2e": "BROWSER_TEST=1 bash scripts/test-fresh.sh"
+  },
+  "devDependencies": {
+    "playwright": "1.58.2",
+    "vitest": "3.2.6",
+    "papaparse": "5.5.3",
+    "prettier": "3.6.2"
+  }
+}

@@ -1,0 +1,111 @@
+import { client } from '../integration/client.mjs'
+import { randomBytes } from 'node:crypto'
+import fs from 'node:fs'
+import assert from 'node:assert/strict'
+if (process.env.DELIVERY_FIXTURE !== 'isolated') throw Error('仅在隔离演示库中生成，请使用 scripts/test-fresh.sh')
+const c = client(),
+  admin = 'deliveryadmin',
+  initial = process.env.BOOTSTRAP_PASSWORD
+let identity = await c.login(admin, initial)
+assert(identity.mustChangePassword)
+await c.call('/projects', undefined, 'GET', 403)
+const password = randomBytes(15).toString('hex')
+await c.call('/users/my/pwd', { oldPassword: initial, newPassword: password }, 'PUT')
+await c.call('/projects', undefined, 'GET', 401)
+identity = await c.login(admin, password)
+assert(!identity.mustChangePassword)
+assert.equal(await c.call('/settings/signup'), false)
+await c.call('/settings', { allowSignup: true }, 'PUT', 412)
+await c.call('/users/register', { username: 'blocked_signup', nickname: '注册检查' }, 'POST', 412)
+let p = await c.call('/projects', { name: '订单管理系统', code: 'OMS', description: '演示环境 · 订单导出与财务核对' })
+let current = await c.call('/projects/' + p.id)
+assert.deepEqual(
+  current.issueGroups.map((g) => g.stage),
+  ['TODO', 'DEV', 'TEST', 'DONE']
+)
+const t = await c.call('/projects/' + p.id + '/teams')
+assert.equal(t.teams.length, 3)
+assert.equal(t.categories.length, 7)
+const people = [
+  '林开发',
+  '陈测试',
+  '吴开发',
+  '王产品',
+  '李运维',
+  '刘浩',
+  '何怡',
+  '方平',
+  '苏晨',
+  '杨帆',
+  '高洋',
+  '赵安',
+  '唐林',
+  '李雯',
+  '黄兴',
+  '徐敏',
+  '朱旭',
+  '马涛',
+  '许默'
+]
+let rows = people.map((nickname, i) => ({
+  username: 'member' + String(i + 2).padStart(2, '0'),
+  nickname,
+  team: t.teams[[1, 2, 0, 2, 2][i] ?? i % 2].name,
+  duties: [['DEV'], ['QA'], undefined, ['PRODUCT'], ['RELEASE']][i]
+}))
+let created = await c.call('/users/batch', { projectId: p.id, rows })
+const accounts = [{ id: identity.id, username: admin, password }]
+for (const u of created) {
+  const member = client()
+  const loggedIn = await member.login(u.username, u.password)
+  assert(loggedIn.mustChangePassword)
+  const newPassword = randomBytes(15).toString('hex')
+  await member.call('/users/my/pwd', { oldPassword: u.password, newPassword }, 'PUT')
+  accounts.push({ ...u, password: newPassword })
+}
+await c.call('/teams/' + t.teams[2].id + '/members', { userId: identity.id, main: true })
+const s = await c.call('/sprints', {
+  name: 'Sprint 001',
+  goal: '财务人员独立导出订单数据',
+  startDate: Date.now() - 86400000,
+  endDate: Date.now() + 12 * 86400000,
+  project: { id: p.id }
+})
+let item = await c.call('/issues', {
+  projectId: p.id,
+  type: 'TASK',
+  name: '确认订单导出范围',
+  sprint: { id: s.id },
+  teamId: t.teams[0].id,
+  owner: { id: accounts[3].id },
+  acceptorId: identity.id,
+  criteria: '财务人员能核对导出范围及金额'
+})
+await c.call('/issues/' + item.id + '/move/' + current.issueGroups[1].id + '?revision=' + item.revision, {})
+fs.writeFileSync('.local/baseline.json', JSON.stringify({ pid: p.id, sid: s.id, iid: item.id }), { mode: 0o600 })
+fs.writeFileSync('.local/accounts.json', JSON.stringify(accounts), { mode: 0o600 })
+console.log('Fresh project, 4 stages, 7 categories, 3 teams, 20 credentials and first login OK')
+const extra = await c.call('/users/batch', { rows: [{ username: 'outsider', nickname: '独立访客' }] })
+const outsider = client()
+await outsider.login('outsider', extra[0].password)
+let second = randomBytes(12).toString('hex')
+await outsider.call('/users/my/pwd', { oldPassword: extra[0].password, newPassword: second }, 'PUT')
+await outsider.call('/logout', {})
+await outsider.login('outsider', second)
+for (const path of [
+  '/projects/' + p.id + '/teams',
+  '/projects/' + p.id + '/catalog',
+  '/projects/' + p.id + '/releases',
+  '/projects/' + p.id + '/knowledge',
+  '/projects/' + p.id + '/knowledge/links',
+  '/projects/' + p.id + '/requirements',
+  '/projects/' + p.id + '/work-queue?mode=mine',
+  '/projects/' + p.id + '/metrics'
+]) {
+  await outsider.call(path, undefined, 'GET', 403)
+}
+await outsider.call('/projects/' + p.id + '/knowledge/links', {name:'外部',url:'https://example.org/'}, 'POST', 403)
+await outsider.call('/issues',{projectId:p.id,type:'REQUIREMENT',name:'外部请求'},'POST',403)
+await c.call('/users/' + extra[0].id + '/enabled', undefined, 'DELETE')
+await outsider.call('/projects', undefined, 'GET', 401)
+console.log('Nonmember isolation + revoked sessions OK')
