@@ -6,7 +6,7 @@
     <div class="login-panel">
       <div class="title">
         <div class="logo-container">
-          <img src="../assets/images/logo-black.png" class="logo" />
+          <img src="/idm-lab.svg" class="logo idm-logo" alt="IDM · Intelligent Decision-Making Laboratory" />
         </div>
         <span>{{ $t('signin.title') }}</span>
       </div>
@@ -169,6 +169,7 @@ export default {
   display: flex;
 
   .login-left {
+    @media (max-width: 800px) { display: none; }
     width: 45%;
     margin-left: 5%;
     display: flex;
@@ -181,7 +182,7 @@ export default {
   }
 
   .login-panel {
-    width: 360px;
+    width: min(360px, calc(100vw - 40px));
     border-radius: 4px;
     margin: auto;
 
@@ -190,7 +191,10 @@ export default {
     }
 
     .logo {
-      height: 40px;
+      display: block;
+      width: min(248px, 90%);
+      height: auto;
+      margin: 0 auto;
     }
 
     & > .title {

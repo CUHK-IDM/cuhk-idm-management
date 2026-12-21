@@ -4,7 +4,7 @@
       <div class="title">
         <router-link :to="{ name: 'Homepage' }">
           <div class="logo-container">
-            <img src="../assets/images/logo-black.png" class="logo" />
+            <img src="/idm-lab.svg" class="logo idm-logo" alt="IDM · Intelligent Decision-Making Laboratory" />
           </div>
         </router-link>
         <span>{{ $t('signin.title') }}</span>
@@ -188,7 +188,7 @@ export default {
   display: flex;
 
   .login-panel {
-    width: 360px;
+    width: min(360px, calc(100vw - 40px));
     border-radius: 4px;
     margin: auto;
 
@@ -197,7 +197,10 @@ export default {
     }
 
     .logo {
-      height: 40px;
+      display: block;
+      width: min(248px, 90%);
+      height: auto;
+      margin: 0 auto;
     }
 
     & > .title {

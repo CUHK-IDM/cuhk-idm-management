@@ -3,8 +3,7 @@
     <el-header class="layout-header">
       <div class="flex items-center">
         <div class="logo-container hidden-xs-only">
-          <img v-show="darkMode" class="logo" src="@/assets/images/logo-white.png" />
-          <img v-show="!darkMode" class="logo" src="@/assets/images/logo-black.png" />
+          <img src="/idm-lab.svg" class="logo idm-logo" alt="IDM · Intelligent Decision-Making Laboratory" />
         </div>
         <el-dropdown trigger="click" @command="projectChanged" placement="bottom-start">
           <span class="select-project selector flex">
@@ -673,10 +672,11 @@ export default {
 
     .logo-container {
       min-width: 180px;
-      cursor: pointer;
       .logo {
-        height: 24px;
-        margin: 12px 20px 2px 0;
+        display: block;
+        height: 34px;
+        width: auto;
+        margin: 4px 20px 4px 0;
       }
     }
 
