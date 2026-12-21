@@ -39,7 +39,9 @@ curl -fsS "$DELIVERY_HOST/health" >/dev/null
 kill -0 "$pid"
 
 signature > after.txt
-test "$(root_sql "$dbName" -Nse "SELECT COUNT(*) FROM issue_group WHERE (stage='TODO' AND label<>'待开始') OR (stage='DEV' AND label<>'处理中')")" = 0
+test "$(root_sql "$dbName" -Nse "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='project_member' AND column_name='role' AND column_type LIKE '%MANAGER%'")" = 1
+test "$(root_sql "$dbName" -Nse "SELECT COUNT(*) FROM project WHERE tiered_permission<>0 OR permission_revision<>0")" = 0
+test "$(root_sql "$dbName" -Nse "SELECT COUNT(*) FROM issue_group WHERE (stage='TODO' AND label<>'未开始') OR (stage='DEV' AND label<>'进行中')")" = 0
 test "$(root_sql "$dbName" -Nse "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='test_run' AND column_name IN ('issue_id','issue_round')")" = 2
 cmp before.txt after.txt
 root_sql "$dbName" -e "SELECT i.type,g.stage,COUNT(*) n FROM issue i JOIN issue_group g ON g.id=i.issue_group_id WHERE i.type<>'REQUIREMENT' GROUP BY i.type,g.stage;SELECT requirement_status,COUNT(*) n FROM issue WHERE type='REQUIREMENT' GROUP BY requirement_status;SELECT COUNT(*) directories FROM doc_category WHERE folder_id IS NOT NULL; SELECT COUNT(*) releases_with_snapshot FROM project_release WHERE snapshot IS NOT NULL;"

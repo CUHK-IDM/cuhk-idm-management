@@ -31,6 +31,10 @@ public class IssueDto extends BaseDto {
     @Serial
     private static final long serialVersionUID = 6375428419379918110L;
 
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) private String reason;
+    public String getReason() { return reason; }
+    public void setReason(String value) { reason = value; }
+
     private String name;
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private Long code;
@@ -49,6 +53,26 @@ public class IssueDto extends BaseDto {
     private IssueGroupDto issueGroup;
     private List<CommentDto> comments;
     private Date completedTime;
+    private Date plannedStart;
+    public Date getPlannedStart() { return plannedStart; }
+    public void setPlannedStart(Date value) { plannedStart = value; }
+    private String verifyMode = "CASE_RUN";
+    public String getVerifyMode() { return verifyMode; }
+    public void setVerifyMode(String value) { verifyMode = value; }
+    private Integer delayCount = 0;
+    public Integer getDelayCount() { return delayCount; }
+    public void setDelayCount(Integer value) { delayCount = value; }
+    private java.time.LocalDate nextMilestoneDate;
+    public java.time.LocalDate getNextMilestoneDate() { return nextMilestoneDate; }
+    public void setNextMilestoneDate(java.time.LocalDate value) { nextMilestoneDate = value; }
+    public boolean isOverdue() { return dueTime != null && dueTime.before(new Date()) && issueGroup != null && !"DONE".equals(issueGroup.getStage()); }
+    public boolean isNodeOverdue() { return nextMilestoneDate != null && nextMilestoneDate.isBefore(java.time.LocalDate.now()); }
+    private String nextMilestone;
+    public String getNextMilestone() { return nextMilestone; }
+    public void setNextMilestone(String value) { nextMilestone = value; }
+    private Long reviewUserId;
+    public Long getReviewUserId() { return reviewUserId; }
+    public void setReviewUserId(Long value) { reviewUserId = value; }
     private Date dueTime;
     private Float estimatedHours;
     private Float actualHours;

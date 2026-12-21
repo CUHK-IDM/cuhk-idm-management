@@ -10,8 +10,8 @@
     <el-dropdown v-if="available.length" trigger="click" @command="viewMode"><el-button text icon="Setting">显示</el-button>
     <template #dropdown><el-dropdown-menu><el-dropdown-item command="classic">经典</el-dropdown-item><el-dropdown-item command="clean">简洁</el-dropdown-item><el-dropdown-item command="sticky-note">便签</el-dropdown-item><el-dropdown-item divided command="mini">切换紧凑显示</el-dropdown-item><el-dropdown-item command="screen">切换全屏</el-dropdown-item></el-dropdown-menu></template>
     </el-dropdown>
-    <el-button v-if="project.isDeveloper && sprint.id" icon="Plus" @click="addBug">报缺陷</el-button>
-    <el-button v-if="project.isDeveloper && sprint.id" type="primary" icon="Plus" @click="addTask">新建任务</el-button>
+    <el-button v-if="actions.canCreate && sprint.id" icon="Plus" @click="addBug">报缺陷</el-button>
+    <el-button v-if="actions.canCreate && sprint.id" type="primary" icon="Plus" @click="addTask">新建任务</el-button>
   </div>
   <el-empty v-if="!available.length&&!loading" description="项目还没有迭代">
     <el-button v-if="project.isDeveloper" type="primary" @click="$router.push({name:'SprintList',query:{create:'1'}})">新建迭代</el-button>
@@ -59,7 +59,7 @@
                 <span v-if="blockedCount(index)" style="color:var(--el-color-danger);font-size:12px;margin-left:12px">阻塞 {{ blockedCount(index) }}</span>
               </div>
             </div>
-            <div class="column-icons" v-if="project.isDeveloper">
+            <div class="column-icons" v-if="actions.canCreate">
               <el-icon v-if="element.stage==='TODO'"
                 class="issue-group-action"
                 :title="$t('board.group.newIssue')"
@@ -146,6 +146,7 @@
               <template #item="{ element, index }">
                 <div :class="`issue-card-wrapper ${element.justModified ? 'blinking' : ''}`">
                   <issue-card
+                    :tiered="actions.tiered !== false"
                     :issueDetails="element"
                     :project="project"
                     @updateIssue="issueUpdated"
@@ -225,6 +226,7 @@ export default {
       currentUser: this.$store.get('user'),
       isInMobile: utils.isInMobile(),
       project: {},
+      actions: {},
       projectId: null,
       sprint: {
         issues: []
@@ -284,7 +286,7 @@ export default {
       this.loadProject(true)
     },
     loadProject(loadSprintAsWell) {
-      if(this.projectId) get('/api/projects/'+this.projectId+'/teams').then(({data})=>{this.teams=data.teams;this.project.teams=this.teams})
+      if(this.projectId) get('/api/projects/'+this.projectId+'/teams').then(({data})=>{this.actions=data.actions;this.teams=data.teams;this.project.teams=this.teams})
       if (this.projectId) {
         this.loading = true
 
@@ -408,7 +410,7 @@ export default {
       this.project.isDeveloper = false
       this.project.isOwner = this.project.owner?.id == this.currentUser.id
       let projectMember = this.project.projectMembers.filter((member) => member.user.id == this.currentUser.id)[0]
-      if (projectMember.role == 'OWNER' || projectMember.role == 'DEVELOPER') {
+      if (['OWNER','MANAGER','DEVELOPER'].includes(projectMember.role)) {
         this.project.isDeveloper = true
       }
     },

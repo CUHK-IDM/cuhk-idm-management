@@ -15,13 +15,21 @@ import org.springframework.web.bind.annotation.*;
 public class TeamApi {
   private final Delivery d;
   private final UserService users;
+  private final Access a;
 
-  public TeamApi(Delivery d, UserService users) {
+  public TeamApi(Delivery d, UserService users, Access a) {
     this.d = d;
     this.users = users;
+    this.a = a;
   }
 
-  record Account(String username, String nickname, String team, String role, List<String> duties) {}
+  /** 维护小组：项目经理、系统管理员；未按角色限制时所有正式成员。 */
+  void teamsWritable(long p) {
+    var w = a.who(p);
+    allow(a.managesMembers(w) || (!w.restricted() && w.formal()));
+  }
+
+  record Account(String username, String nickname, String team, String role, List<String> duties, List<String> roles) {}
 
   record Batch(Long projectId, List<Account> rows) {}
 
@@ -33,7 +41,7 @@ public class TeamApi {
         "一次导入 1 至 200 人");
     var list = new ArrayList<Map<String, String>>();
     Long p = input.projectId();
-    if (p != null) d.owner(p);
+    if (p != null) allow(a.managesMembers(a.who(p)));
     for (var row : input.rows()) {
       require(
           row.username() != null
@@ -71,7 +79,13 @@ public class TeamApi {
                       .get("id"));
           add(p, team, id, true);
         }
-        if ("DEVELOPER".equals(role) && row.duties() != null) setDuties(mid, row.duties());
+        var roles = new LinkedHashSet<String>();
+        if ("GUEST".equals(role)) roles.add("GUEST");
+        else if (row.roles() != null && !row.roles().isEmpty()) roles.addAll(row.roles());
+        else roles.add("DEV");
+        require(Access.ROLES.containsAll(roles) && !roles.contains("PM") && !roles.contains("LEAD")
+            && (!roles.contains("GUEST") || roles.size() == 1), "导入角色只能是产品经理、开发、测试或访客；项目经理和组长请在项目成员中设置");
+        for (String r : roles) d.db.update("INSERT INTO project_member_role(member_id,role) VALUES(?,?)", mid, r);
       }
       d.log("CREATE_ACCOUNT", id);
       list.add(
@@ -90,17 +104,23 @@ public class TeamApi {
 
   @GetMapping("/projects/{p}/teams")
   public Map<String, Object> teams(@PathVariable long p) {
-    d.member(p);
+    var w = a.read(p);
     return Map.of(
+        "actions", Map.of("tiered", w.restricted(), "canConfigure", a.managesMembers(w),
+            "canEditTeams", a.managesMembers(w) || (!w.restricted() && w.formal()),
+            "canCreate", w.formal(),
+            "revision", d.count("SELECT permission_revision FROM project WHERE id=?",p)),
         "teams",
         d.db.queryForList("SELECT id,name FROM project_team WHERE project_id=? ORDER BY id", p),
         "members",
         d.db.queryForList(
             """
 SELECT CAST(m.id AS CHAR) id,m.user_id,u.nickname,u.username,u.enabled,m.role,
+(SELECT GROUP_CONCAT(s.team_id) FROM project_member_scope s JOIN project_team t ON t.id=s.team_id WHERE s.member_id=m.id AND t.project_id=m.project_id) scopes,
 (SELECT GROUP_CONCAT(d.duty) FROM project_member_duty d WHERE d.member_id=m.id) duties,
+(SELECT GROUP_CONCAT(r.role ORDER BY FIELD(r.role,'PM','PRODUCT','LEAD','DEV','TEST','GUEST')) FROM project_member_role r WHERE r.member_id=m.id) roles,
 (SELECT GROUP_CONCAT(tm.team_id ORDER BY tm.is_main DESC) FROM project_team_member tm JOIN project_team t ON tm.team_id=t.id WHERE tm.user_id=u.id AND t.project_id=m.project_id) teams
-FROM project_member m JOIN user u ON m.user_id=u.id WHERE m.project_id=? ORDER BY FIELD(m.role,'OWNER','DEVELOPER','GUEST'),u.nickname
+FROM project_member m JOIN user u ON m.user_id=u.id WHERE m.project_id=? ORDER BY FIELD(m.role,'OWNER','MANAGER','DEVELOPER','GUEST'),u.nickname
 """,
             p),
         "categories",
@@ -111,7 +131,7 @@ FROM project_member m JOIN user u ON m.user_id=u.id WHERE m.project_id=? ORDER B
 
   @PostMapping("/projects/{p}/teams")
   public void createTeam(@PathVariable long p, @RequestBody Team team) {
-    d.write(p);
+    teamsWritable(p);
     require(filled(team.name()), "请输入小组名称");
     d.db.update("INSERT INTO project_team(project_id,name) VALUES(?,?)", p, team.name().trim());
     d.log("NEW_TEAM", p);
@@ -119,7 +139,7 @@ FROM project_member m JOIN user u ON m.user_id=u.id WHERE m.project_id=? ORDER B
 
   @PutMapping("/projects/{p}/teams/{id}")
   public void rename(@PathVariable long p, @PathVariable long id, @RequestBody Team team) {
-    d.write(p);
+    teamsWritable(p);
     require(filled(team.name()), "请输入小组名称");
     d.same("project_team", p, id);
     d.db.update("UPDATE project_team SET name=? WHERE id=?", team.name().trim(), id);
@@ -128,10 +148,11 @@ FROM project_member m JOIN user u ON m.user_id=u.id WHERE m.project_id=? ORDER B
 
   @DeleteMapping("/projects/{p}/teams/{id}")
   public void remove(@PathVariable long p, @PathVariable long id) {
-    d.write(p);
+    teamsWritable(p);
     d.same("project_team", p, id);
     require(
-        !d.any("SELECT 1 FROM issue WHERE team_id=? AND completed_time IS NULL", id), "请先转移未完成工作");
+        !d.any("SELECT 1 FROM issue i JOIN issue_group g ON g.id=i.issue_group_id WHERE i.team_id=? AND g.stage<>'DONE'", id), "请先转移未完成工作");
+    d.db.update("DELETE FROM project_member_scope WHERE team_id=?", id);
     d.db.update("DELETE FROM project_team_member WHERE team_id=?", id);
     d.db.update("DELETE FROM project_team WHERE id=?", id);
     d.log("DELETE_TEAM", id);
@@ -158,7 +179,7 @@ FROM project_member m JOIN user u ON m.user_id=u.id WHERE m.project_id=? ORDER B
   @PostMapping("/teams/{id}/members")
   public void join(@PathVariable long id, @RequestBody Member m) {
     long p = num(d.one("SELECT project_id FROM project_team WHERE id=?", id).get("project_id"));
-    d.write(p);
+    teamsWritable(p);
     require(filled(d.role(p, m.userId())), "成员不属于此项目");
     add(p, id, m.userId(), m.main());
     d.log("TEAM_MEMBER", m.userId());
@@ -166,7 +187,7 @@ FROM project_member m JOIN user u ON m.user_id=u.id WHERE m.project_id=? ORDER B
 
   @DeleteMapping("/teams/{id}/members/{u}")
   public void leave(@PathVariable long id, @PathVariable long u) {
-    d.write(num(d.one("SELECT project_id FROM project_team WHERE id=?", id).get("project_id")));
+    teamsWritable(num(d.one("SELECT project_id FROM project_team WHERE id=?", id).get("project_id")));
     d.db.update("DELETE FROM project_team_member WHERE team_id=? AND user_id=?", id, u);
     d.log("TEAM_REMOVE", u);
   }
@@ -179,13 +200,4 @@ FROM project_member m JOIN user u ON m.user_id=u.id WHERE m.project_id=? ORDER B
     d.log("DUTIES", id);
   }
 
-  @PutMapping("/projects/{p}/members/{mid}/duties")
-  public void duties(@PathVariable long p, @PathVariable long mid, @RequestBody List<String> list) {
-    d.owner(p);
-    d.same("project_member", p, mid);
-    require(
-        d.any("SELECT 1 FROM project_member WHERE id=? AND role='DEVELOPER'", mid),
-        "只能为普通项目成员设置职责");
-    setDuties(mid, list);
-  }
 }

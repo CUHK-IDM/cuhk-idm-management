@@ -47,11 +47,13 @@ const people = [
   '马涛',
   '许默'
 ]
+// V3 角色：0 林开发 开发、1 陈测试 测试、2 吴开发 开发（之后设为组长）、3 王产品 产品经理、4 李运维 开发、5 刘浩 测试
+const roleOf = [['DEV'], ['TEST'], ['DEV'], ['PRODUCT'], ['DEV'], ['TEST']]
 let rows = people.map((nickname, i) => ({
   username: 'member' + String(i + 2).padStart(2, '0'),
   nickname,
   team: t.teams[[1, 2, 0, 2, 2][i] ?? i % 2].name,
-  duties: [['DEV'], ['QA'], undefined, ['PRODUCT'], ['RELEASE']][i]
+  roles: roleOf[i] ?? ['DEV']
 }))
 let created = await c.call('/users/batch', { projectId: p.id, rows })
 const accounts = [{ id: identity.id, username: admin, password }]
@@ -71,18 +73,10 @@ const s = await c.call('/sprints', {
   endDate: Date.now() + 12 * 86400000,
   project: { id: p.id }
 })
-let item = await c.call('/issues', {
-  projectId: p.id,
-  type: 'TASK',
-  name: '确认订单导出范围',
-  sprint: { id: s.id },
-  teamId: t.teams[0].id,
-  owner: { id: accounts[3].id },
-  acceptorId: identity.id,
-  criteria: '财务人员能核对导出范围及金额'
-})
-await c.call('/issues/' + item.id + '/move/' + current.issueGroups[1].id + '?revision=' + item.revision, {})
-fs.writeFileSync('.local/baseline.json', JSON.stringify({ pid: p.id, sid: s.id, iid: item.id }), { mode: 0o600 })
+const me = await c.call('/projects/' + p.id + '/me')
+assert.deepEqual(me.roles, ['PM'])
+assert.equal(me.home, 'overview')
+fs.writeFileSync('.local/baseline.json', JSON.stringify({ pid: p.id, sid: s.id }), { mode: 0o600 })
 fs.writeFileSync('.local/accounts.json', JSON.stringify(accounts), { mode: 0o600 })
 console.log('Fresh project, 4 stages, 7 categories, 3 teams, 20 credentials and first login OK')
 const extra = await c.call('/users/batch', { rows: [{ username: 'outsider', nickname: '独立访客' }] })
@@ -99,13 +93,18 @@ for (const path of [
   '/projects/' + p.id + '/knowledge',
   '/projects/' + p.id + '/knowledge/links',
   '/projects/' + p.id + '/requirements',
-  '/projects/' + p.id + '/work-queue?mode=mine',
+  '/projects/' + p.id + '/my-work',
+  '/projects/' + p.id + '/board',
+  '/projects/' + p.id + '/tasks',
+  '/projects/' + p.id + '/overview',
+  '/projects/' + p.id + '/me',
   '/projects/' + p.id + '/metrics'
 ]) {
   await outsider.call(path, undefined, 'GET', 403)
 }
 await outsider.call('/projects/' + p.id + '/knowledge/links', {name:'外部',url:'https://example.org/'}, 'POST', 403)
-await outsider.call('/issues',{projectId:p.id,type:'REQUIREMENT',name:'外部请求'},'POST',403)
+await outsider.call('/projects/' + p.id + '/tasks', { name: '外部请求', sprintId: s.id }, 'POST', 403)
+await outsider.call('/projects/' + p.id + '/requirements', { name: '外部请求', sprintId: s.id }, 'POST', 403)
 await c.call('/users/' + extra[0].id + '/enabled', undefined, 'DELETE')
 await outsider.call('/projects', undefined, 'GET', 401)
 console.log('Nonmember isolation + revoked sessions OK')

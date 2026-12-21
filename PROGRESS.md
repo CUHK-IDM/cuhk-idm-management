@@ -1,6 +1,24 @@
+# 交付验证记录 · 2026-12-21
+
+- Windows 11 + WSL2 Ubuntu 22.04 本地环境；MySQL 8.4.13，Redis 可用。
+- `npm test`：11 项单元测试通过。
+- `bash scripts/verify.sh`：前后端构建、隔离 API 与集成回归通过；浏览器回归按 `BROWSER_TEST=0` 未运行。
+- 独立演示快照回归：`INTEGRATION_TESTS=fixtures/mall BROWSER_TEST=0 bash scripts/test-fresh.sh` 通过。验证了新库导入、重复导入保护、核心关联数量、管理员打开项目、管理员重置演示成员密码及首次改密。测试数据库由脚本清理。
+- 以上仅为本机个人非商业验证，不代表共享服务器或客户环境验收。
+
 # 线上服务 · 2026-12-18
 
 [成员端](https://management.cuhkidm.com/login)和[管理端](https://management.cuhkidm.com/admin/)共用独立子域名。服务采用单独的 MySQL 数据库、Redis 和附件目录，首次登录强制改密，自助注册关闭。部署与回退说明见[共享主机手册](deploy/edge/README.md)。此前验证记录保留如下。
+
+# V3 业务重构 · 2026-12-20
+
+本轮按「项目 → 迭代计划 → 需求 → 工作任务 → 测试用例」模型重构交付链路，最新迁移 V2027.05.01.040000（roles、requirement_design、task 子表、notifications），旧迁移未改动，空库与旧数据均验证通过。
+
+- **需求设计即验收**：需求经设计评审归档后即可拆任务，原独立「需求验收」环节移除；版本发布门控改为「核心用例最近一轮全部通过」。
+- **六角色与项目级分级权限开关**：PM / PRODUCT / LEAD / DEV / TEST / GUEST；开启后 DEV/TEST 只见分配任务，组长仅可见设计完成的需求。全部授权在服务端校验。
+- **看板五列与任务抽屉**：未开始/执行中/测试中/待归档/已归档；拖拽仅放行合法流转，非法操作给出提示；旧地址自动重定向。
+- **实时同步修复**：WebSocket `/websocket/{projectId}/0` 项目级会话此前被迭代校验拦截（403 → 1006 断连），已在 SessionGuard 对 sprintId=0 仅校验项目成员；推送移除异步线程上的数据库会话核验。跨浏览器看板同步实测约 7–8 秒内完成。
+- **验证结果**：`npm test` 11/11 通过；集成测试 seed/flow/team/permissions/release 全部通过；前端 client/admin 构建无错误；浏览器回归（首登、冒烟、V3 全流程、实时同步、分级权限）在 WSL 隔离库全绿；管理端批量导入支持角色列。
 
 # 操作精简更新 · 2026-12-15
 

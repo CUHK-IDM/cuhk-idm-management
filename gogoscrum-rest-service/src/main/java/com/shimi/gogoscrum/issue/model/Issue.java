@@ -32,6 +32,10 @@ public class Issue extends BaseEntity implements Historical {
     @Serial
     private static final long serialVersionUID = 2633981347091498557L;
 
+    @Transient private String reason;
+    public String getReason() { return reason; }
+    public void setReason(String value) { reason = value; }
+
     private String name;
     private Long code;
     private String description;
@@ -42,6 +46,26 @@ public class Issue extends BaseEntity implements Historical {
     private Integer seq = 0;
     private Float storyPoints;
     private Date completedTime;
+    private Date plannedStart;
+    public Date getPlannedStart() { return plannedStart; }
+    public void setPlannedStart(Date value) { plannedStart = value; }
+    private String verifyMode = "CASE_RUN";
+    public String getVerifyMode() { return verifyMode; }
+    public void setVerifyMode(String value) { verifyMode = value; }
+    private Integer delayCount = 0;
+    public Integer getDelayCount() { return delayCount; }
+    public void setDelayCount(Integer value) { delayCount = value; }
+    @org.hibernate.annotations.Formula("(select min(m.planned_date) from issue_milestone m where m.issue_id=id and m.done_at is null)")
+    private java.time.LocalDate nextMilestoneDate;
+    public java.time.LocalDate getNextMilestoneDate() { return nextMilestoneDate; }
+    public void setNextMilestoneDate(java.time.LocalDate value) { nextMilestoneDate = value; }
+    @org.hibernate.annotations.Formula("(select m.name from issue_milestone m where m.issue_id=id and m.done_at is null order by m.planned_date is null,m.planned_date,m.id limit 1)")
+    private String nextMilestone;
+    public String getNextMilestone() { return nextMilestone; }
+    public void setNextMilestone(String value) { nextMilestone = value; }
+    private Long reviewUserId;
+    public Long getReviewUserId() { return reviewUserId; }
+    public void setReviewUserId(Long value) { reviewUserId = value; }
     private Date dueTime;
     private Float estimatedHours;
     private Float actualHours;

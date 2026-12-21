@@ -31,10 +31,9 @@ function reportSummary(report) {
 }
 const remedies = {
   实际交付工作项全部完成: ['选择交付内容', 'scope'],
-  已关联有效测试报告: ['关联报告', 'prepare'],
-  包含核心用例且最新执行全部通过: ['查看测试计划', 'test/plans'],
-  项目无未关闭阻断缺陷: ['查看缺陷', 'work/bugs'],
-  本次重要缺陷完成复测: ['查看缺陷', 'work/bugs'],
+  核心用例在最近一轮测试中全部通过: ['查看用例结果', 'tasks?view=cases'],
+  项目无未关闭阻断缺陷: ['查看任务', 'tasks'],
+  本次重要缺陷完成复测: ['查看任务', 'tasks'],
   已确认本次发布范围: ['确认发布范围', 'approve'],
   已填写构建编号: ['填写构建编号', 'prepare'],
   已填写回退方案: ['补充回退方案', 'prepare']
@@ -101,7 +100,7 @@ async function edit(v, section = 'basic') {
     : { ownerId: user(), issues: [], reports: [] }
 }
 function eligible(i) {
-  return !i.requirement_id && i.completed_time && (i.type !== 'REQUIREMENT' || i.requirement_status === 'ACCEPTED')
+  return !i.requirement_id && i.completed_time && (i.type !== 'REQUIREMENT' || i.requirement_status === 'DONE')
 }
 function notes() {
   form.value.notes = catalog.value.items
@@ -286,6 +285,15 @@ onBeforeUnmount(() => clearInterval(timer))
         </div>
       </div>
       <div class="delivery-card">
+        <h3>测试证据</h3>
+        <p class="delivery-muted">
+          交付范围内每项任务的测试记录即本版本的测试证据：核心用例需在任务最近一轮测试中全部通过。可在「任务 → 全部用例」查看每条用例的最近结果。
+        </p>
+        <p v-for="plan in detail.regressionTests" :key="plan.id" class="delivery-muted">
+          旧版回归计划：{{ plan.name }} · {{ plan.case_count }} 个用例 · 通过 {{ plan.success_count }}
+        </p>
+      </div>
+      <div class="delivery-card">
         <h3>已知风险与回退方案</h3>
         <p>{{ saved.risks || '暂无风险说明' }}</p>
         <p style="white-space: pre-wrap">{{ saved.rollback_plan || '尚未填写回退方案' }}</p>
@@ -331,10 +339,10 @@ onBeforeUnmount(() => clearInterval(timer))
       </el-tabs>
       <div v-if="tab === 'basic'" class="delivery-grid">
         <div><label>版本号</label><el-input v-model="form.versionNo" placeholder="V1.0.0" /></div>
-        <div><label>发布名称</label><el-input v-model="form.name" /></div>
+        <div><label>发布名称</label><el-input v-model="form.name" maxlength="200" placeholder="例如：五月订单功能版本" /></div>
         <div>
           <label>发布负责人</label
-          ><el-select v-model="form.ownerId"
+          ><el-select v-model="form.ownerId" placeholder="负责上线和回退决策的人"
             ><el-option v-for="m in members.filter(can)" :key="m.id" :value="m.user_id" :label="m.nickname"
           /></el-select>
         </div>
@@ -344,13 +352,14 @@ onBeforeUnmount(() => clearInterval(timer))
             type="datetime"
             v-model="form.plannedAt"
             value-format="YYYY-MM-DDTHH:mm:ss"
+            placeholder="计划上线时间"
             style="width: 100%" />
         </div>
       </div>
       <div v-if="form.id && tab === 'scope'" class="delivery-grid">
         <div class="delivery-wide">
-          <label>交付范围（选择需求将包含全部归属任务与缺陷）</label
-          ><el-select multiple filterable v-model="form.issues" placeholder="选择已验收需求、独立完成的任务或缺陷"
+          <label>交付范围（选择需求将包含其全部已归档任务）</label
+          ><el-select multiple filterable v-model="form.issues" placeholder="选择已完成的需求，或已归档的内部安排任务"
             ><el-option
               v-for="i in catalog.items.filter((i) => eligible(i) || form.issues.includes(i.id))"
               :key="i.id"
@@ -362,19 +371,19 @@ onBeforeUnmount(() => clearInterval(timer))
         </div>
         <div class="delivery-wide">
           <label>发布说明　<el-button type="primary" link @click="notes">从工作项生成草稿</el-button></label
-          ><el-input type="textarea" :rows="3" v-model="form.notes" />
+          ><el-input type="textarea" :rows="3" v-model="form.notes" placeholder="面向使用者说明本次新增和修改的内容" />
         </div>
       </div>
       <div v-if="form.id && tab === 'prepare'" class="delivery-grid">
         <div>
-          <label>测试报告</label
-          ><el-select multiple filterable v-model="form.reports"
+          <label>测试报告（选填，旧版测试计划生成）</label
+          ><el-select multiple filterable v-model="form.reports" placeholder="选填，关联测试报告"
             ><el-option v-for="r in catalog.reports" :key="r.id" :value="r.id" :label="r.name"
           /></el-select>
         </div>
-        <div><label>构建编号</label><el-input v-model="form.buildNo" /></div>
-        <div><label>已知风险</label><el-input type="textarea" :rows="3" v-model="form.risks" /></div>
-        <div><label>回退条件、步骤与验证</label><el-input type="textarea" :rows="3" v-model="form.rollbackPlan" /></div>
+        <div><label>构建编号</label><el-input v-model="form.buildNo" maxlength="100" placeholder="例如：CI 流水线编号或镜像标签" /></div>
+        <div><label>已知风险</label><el-input type="textarea" :rows="3" v-model="form.risks" placeholder="上线可能影响的功能、数据或用户" /></div>
+        <div><label>回退条件、步骤与验证</label><el-input type="textarea" :rows="3" v-model="form.rollbackPlan" placeholder="出现什么情况时回退、如何回退、回退后如何确认" /></div>
       </div>
       <template #footer
         ><el-button @click="form = null">取消</el-button

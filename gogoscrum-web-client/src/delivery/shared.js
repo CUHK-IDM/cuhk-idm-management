@@ -8,6 +8,7 @@ export const projectPath = (p) => '/api/projects/' + p
 export { get, put, post, del }
 export function useTeam() {
   const p = useRoute().params.projectId
+  const actions = ref({})
   const members = ref([]),
     teams = ref([]),
     categories = ref([])
@@ -16,10 +17,11 @@ export function useTeam() {
   const team = (id) => teams.value.find((m) => m.id == id)?.name || '未分组'
   const refresh = async () => {
     let { data } = await get(projectPath(p) + '/teams')
+    actions.value = data.actions || {}
     members.value = data.members
     teams.value = data.teams
     categories.value = data.categories
   }
   onMounted(refresh)
-  return { p, teams, members, member, team, categories, me, refresh }
+  return { p, actions, teams, members, member, team, categories, me, refresh }
 }

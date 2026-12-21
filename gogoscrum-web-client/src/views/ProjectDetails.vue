@@ -194,7 +194,7 @@ export default {
   computed: {
     writable() {
       const id = this.$store.get('user').id
-      return this.isOwner || this.project.projectMembers?.some(m => m.user.id === id && m.role === 'DEVELOPER')
+      return this.isOwner || this.project.projectMembers?.some(m => m.user.id === id && ['MANAGER','DEVELOPER'].includes(m.role))
     },
     isOwner() {
       let currentUser = this.$store.get('user')

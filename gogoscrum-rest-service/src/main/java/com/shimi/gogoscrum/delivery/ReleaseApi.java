@@ -13,10 +13,12 @@ import org.springframework.web.bind.annotation.*;
 public class ReleaseApi {
   private final Delivery d;
   private final ObjectMapper json;
+  private final Access a;
 
-  public ReleaseApi(Delivery d, ObjectMapper json) {
+  public ReleaseApi(Delivery d, ObjectMapper json, Access a) {
     this.d = d;
     this.json = json;
+    this.a = a;
   }
 
   public record Version(
@@ -34,9 +36,11 @@ public class ReleaseApi {
 
   public record Action(String note, Integer revision) {}
 
+  public record Regression(String name, Long ownerId) {}
+
   @GetMapping("/projects/{p}/releases")
   public List<Map<String, Object>> list(@PathVariable long p) {
-    d.member(p);
+    readable(p);
     return d.db.queryForList(
         """
 SELECT v.*,u.nickname owner_name,EXISTS(SELECT 1 FROM release_event e WHERE e.release_id=v.id AND e.action='VERIFY') verified,(SELECT COUNT(*) FROM release_issue l WHERE l.release_id=v.id) item_count
@@ -47,7 +51,10 @@ FROM project_release v JOIN user u ON u.id=v.owner_id WHERE v.project_id=? ORDER
 
   @GetMapping("/projects/{p}/catalog")
   public Map<String, Object> catalog(@PathVariable long p) {
-    d.member(p);
+    // V3：需求只对管理员、项目经理、产品经理可见，组长只看设计已归档的需求
+    var w = readable(p);
+    String hide = !a.seesRequirements(w) ? " AND i.type<>'REQUIREMENT'"
+        : (w.admin() || w.pm() || w.product()) ? "" : " AND (i.type<>'REQUIREMENT' OR i.design_version>0)";
     return Map.of(
         "reports",
         d.db.queryForList(
@@ -60,20 +67,36 @@ i.created_time,i.completed_time,g.stage,g.label,CONCAT(p.code,'-',i.code) code,u
 EXISTS(SELECT 1 FROM issue_blocker b WHERE b.issue_id=i.id AND b.closed_at IS NULL) blocked,
 (SELECT GROUP_CONCAT(r.release_id) FROM release_issue r WHERE r.issue_id=i.id) versions
 FROM issue i JOIN project p ON p.id=i.project_id JOIN issue_group g ON i.issue_group_id=g.id
-LEFT JOIN user u ON i.owner_id=u.id WHERE i.project_id=? ORDER BY i.code DESC
-""",
+LEFT JOIN user u ON i.owner_id=u.id WHERE i.project_id=? AND COALESCE(i.sub_status,'')<>'CANCELLED'"""
+                + hide
+                + " ORDER BY i.code DESC",
             p));
   }
 
   Map<String, Object> get(long id, boolean locked) {
     var v = d.one("SELECT * FROM project_release WHERE id=?" + (locked ? " FOR UPDATE" : ""), id);
-    d.member(num(v.get("project_id")));
+    readable(num(v.get("project_id")));
     return v;
+  }
+
+  /** 版本包含需求，按需求可见范围读取：管理员、项目经理、产品经理、组长；关闭按角色限制时正式成员均可。 */
+  Access.Who readable(long p) {
+    d.member(p);
+    var w = a.read(p);
+    allow(a.seesRequirements(w));
+    return w;
+  }
+
+  /** 发布由项目经理、产品经理管理；关闭按角色限制时，正式成员均可操作。服务端校验，不依赖菜单隐藏。 */
+  void manage(long p) {
+    d.write(p);
+    var w = a.formal(p);
+    allow(!w.restricted() || w.pm() || w.product());
   }
 
   void editable(Map<String, Object> v, Integer revision) {
     long p = num(v.get("project_id"));
-    d.write(p);
+    manage(p);
     require(Set.of("PLANNED", "READY").contains(v.get("state")), "已发布版本不可修改");
     checkRevision(v, revision);
   }
@@ -84,7 +107,7 @@ LEFT JOIN user u ON i.owner_id=u.id WHERE i.project_id=? ORDER BY i.code DESC
 
   @PostMapping("/projects/{p}/releases")
   public Map<String, Object> create(@PathVariable long p, @RequestBody Version v) {
-    d.write(p);
+    manage(p);
     validate(p, v);
     d.db.update(
         "INSERT INTO project_release(project_id,version_no,name,owner_id) VALUES(?,?,?,?)",
@@ -166,10 +189,10 @@ state=IF(?,'PLANNED',state),approved_by=IF(?,NULL,approved_by),revision=revision
                 p,
                 key);
         if ("REQUIREMENT".equals(row.get("type"))) {
-          require("ACCEPTED".equals(row.get("requirement_status")), "请先验收需求");
+          require("DONE".equals(row.get("requirement_status")), "需求尚未完成：全部任务归档后才能纳入版本");
           unique.addAll(
               d.db.queryForList(
-                  "SELECT id FROM issue WHERE project_id=? AND requirement_id=?",
+                  "SELECT id FROM issue WHERE project_id=? AND requirement_id=? AND COALESCE(sub_status,'')<>'CANCELLED'",
                   Long.class,
                   p,
                   key));
@@ -185,6 +208,7 @@ state=IF(?,'PLANNED',state),approved_by=IF(?,NULL,approved_by),revision=revision
     for (Long key : unique) {
       require(key != null, "请选择关联记录");
       d.same(isIssue ? "issue" : "test_report", p, key);
+      if (!isIssue) require(d.any("SELECT 1 FROM test_report r JOIN test_plan t ON t.id=r.test_plan_id WHERE r.id=? AND t.release_id=? AND t.project_id=? AND r.project_id=?", key, id, p, p), "测试报告必须来自当前版本的回归计划");
       d.db.update("INSERT INTO " + table + " VALUES(?,?)", id, key);
     }
     return true;
@@ -206,6 +230,21 @@ state=IF(?,'PLANNED',state),approved_by=IF(?,NULL,approved_by),revision=revision
     event(p, id, "EDIT", "更新关联记录");
   }
 
+  @PostMapping("/releases/{id}/regression")
+  public Map<String, Object> createRegression(@PathVariable long id, @RequestBody Regression request) {
+    var release = get(id, true);
+    long p = num(release.get("project_id"));
+    manage(p);
+    require(Set.of("PLANNED", "READY").contains(release.get("state")), "已发布版本不可新建回归计划");
+    require(filled(request.name()) && request.ownerId() != null && d.canWrite(p, request.ownerId()), "请填写计划名称并选择项目成员负责人");
+    d.db.update("INSERT INTO test_plan(project_id,name,owner_id,release_id,created_by_user_id,updated_by_user_id) VALUES(?,?,?,?,?,?)", p, request.name().trim(), request.ownerId(), id, d.uid(), d.uid());
+    long plan = d.db.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    d.db.update("INSERT IGNORE INTO test_plan_item(test_plan_id,test_case_id,created_by_user_id,updated_by_user_id) SELECT ?,x.test_case_id,?,? FROM release_issue ri JOIN issue_test_case x ON x.issue_id=ri.issue_id JOIN test_case c ON c.id=x.test_case_id AND c.project_id=? AND c.deleted=0 WHERE ri.release_id=? AND c.core_case=1", plan, d.uid(), d.uid(), p, id);
+    require(d.any("SELECT 1 FROM test_plan_item WHERE test_plan_id=?", plan), "当前版本交付工作项没有已绑定的核心测试用例");
+    event(p, id, "EDIT", "创建回归测试计划");
+    return detail(id);
+  }
+
   @GetMapping("/releases/{id}")
   public Map<String, Object> detail(@PathVariable long id) {
     var v = get(id, false);
@@ -215,6 +254,9 @@ state=IF(?,'PLANNED',state),approved_by=IF(?,NULL,approved_by),revision=revision
             "SELECT i.id,i.code,i.type,i.requirement_id,i.name,i.severity,i.completed_time FROM"
                 + " release_issue l JOIN issue i ON i.id=l.issue_id WHERE l.release_id=?",
             id));
+    v.put(
+        "regressionTests",
+        d.db.queryForList("SELECT t.id,t.name,t.owner_id,t.case_count,t.executed_count,t.success_count,t.failed_count,t.blocked_count,t.created_time FROM test_plan t WHERE t.project_id=? AND t.release_id=? AND t.deleted=0 ORDER BY t.id DESC", v.get("project_id"), id));
     v.put(
         "reports",
         d.db.queryForList(
@@ -263,8 +305,8 @@ ORDER BY a.updated_time DESC
                 """
 SELECT 1 FROM release_issue l JOIN issue i ON i.id=l.issue_id WHERE l.release_id=? AND
  ((i.requirement_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM release_issue a WHERE a.release_id=l.release_id AND a.issue_id=i.requirement_id))
- OR (i.type='REQUIREMENT' AND (i.requirement_status<>'ACCEPTED' OR EXISTS(
-    SELECT 1 FROM issue c WHERE c.requirement_id=i.id AND (c.completed_time IS NULL OR NOT EXISTS(
+ OR (i.type='REQUIREMENT' AND (i.requirement_status<>'DONE' OR EXISTS(
+    SELECT 1 FROM issue c WHERE c.requirement_id=i.id AND COALESCE(c.sub_status,'')<>'CANCELLED' AND (c.completed_time IS NULL OR NOT EXISTS(
         SELECT 1 FROM release_issue z WHERE z.release_id=l.release_id AND z.issue_id=c.id))))))
 """,
                 id)
@@ -274,31 +316,20 @@ SELECT 1 FROM release_issue l JOIN issue i ON i.id=l.issue_id WHERE l.release_id
                     + " l.release_id=? AND (i.completed_time IS NULL OR i.project_id<>?)",
                 id,
                 p));
-    flags.put(
-        "已关联有效测试报告",
-        d.any("SELECT 1 FROM release_test_report WHERE release_id=?", id)
-            && !d.any(
-                """
-SELECT 1 FROM release_test_report l LEFT JOIN test_report r ON r.id=l.report_id LEFT JOIN test_plan t ON t.id=r.test_plan_id
-WHERE l.release_id=? AND (t.id IS NULL OR t.deleted OR t.project_id<>? OR (t.release_id IS NOT NULL AND t.release_id<>?) OR r.project_id<>? OR
-EXISTS(SELECT 1 FROM test_plan_item x JOIN test_run a ON x.latest_run_id=a.id WHERE x.test_plan_id=t.id AND a.updated_time>r.created_time))
-""",
-                id,
-                p,
-                id,
-                p));
-    String core =
+    // V3：测试证据来自任务自身的测试轮次。交付任务的核心用例在最近一轮全部通过；旧版测试报告改为选填材料。
+    String scope =
         """
-SELECT 1 FROM release_test_report l JOIN test_report tr ON tr.id=l.report_id JOIN test_plan_item i ON i.test_plan_id=tr.test_plan_id
-JOIN test_case c ON c.id=i.test_case_id LEFT JOIN test_run r ON r.id=i.latest_run_id WHERE l.release_id=? AND c.core_case=1 AND c.deleted=0
+FROM release_issue l JOIN issue i ON i.id=l.issue_id JOIN issue_case c ON c.issue_id=i.id AND c.deleted=0 AND c.importance='CORE'
+WHERE l.release_id=? AND i.type<>'REQUIREMENT'
 """;
     flags.put(
-        "包含核心用例且最新执行全部通过",
-        d.any(core, id)
+        "核心用例在最近一轮测试中全部通过",
+        d.any("SELECT 1 " + scope, id)
             && !d.any(
-                core
-                    + " AND (r.status IS NULL OR r.status<>'SUCCESS' OR r.test_case_id<>c.id OR"
-                    + " r.test_plan_id<>i.test_plan_id OR r.test_case_version<>c.latest_version)",
+                "SELECT 1 "
+                    + scope
+                    + " AND NOT EXISTS(SELECT 1 FROM issue_test_round r JOIN issue_case_result x ON x.round_id=r.id AND x.case_id=c.id"
+                    + " WHERE r.issue_id=i.id AND r.round_no=i.test_round AND x.result='PASS')",
                 id));
     flags.put(
         "项目无未关闭阻断缺陷",
@@ -311,7 +342,7 @@ JOIN test_case c ON c.id=i.test_case_id LEFT JOIN test_run r ON r.id=i.latest_ru
         !d.any(
             """
 SELECT 1 FROM release_issue l JOIN issue i ON i.id=l.issue_id WHERE l.release_id=? AND i.type='BUG' AND i.severity IN ('BLOCKER','MAJOR')
-AND NOT EXISTS(SELECT 1 FROM issue_acceptance a JOIN issue_delivery e ON a.issue_id=e.issue_id AND e.round_no=a.round_no JOIN test_run r ON r.id=a.run_id WHERE a.issue_id=i.id AND a.kind='QA' AND a.passed=1 AND r.status='SUCCESS')
+AND NOT EXISTS(SELECT 1 FROM issue_test_round t WHERE t.issue_id=i.id AND t.round_no=i.test_round AND t.conclusion='PASS')
 """,
             id));
     flags.put(
@@ -338,7 +369,7 @@ AND NOT EXISTS(SELECT 1 FROM issue_acceptance a JOIN issue_delivery e ON a.issue
     var v = get(id, true);
     long p = num(v.get("project_id"));
     String state = "" + v.get("state");
-    d.write(p);
+    manage(p);
     checkRevision(v, request.revision());
     if (action.equals("approve")) {
       require(state.equals("PLANNED"), "只能确认计划中的发布范围");

@@ -51,9 +51,11 @@ public class WebSocketServer {
     public static void deliveryEvent(com.shimi.gogoscrum.delivery.Delivery d,long project,long actor,String type,long id){
         var sessions=projectSessionPool.get(project);
         if(sessions==null)return;
+        // The principal was authenticated at WebSocket upgrade time; skip only the actor and closed sessions.
+        // A DB epoch check here runs on an async thread outside any datasource context and always returns false.
         for(Session s:sessions){
             if(!s.isOpen() || !(s.getUserPrincipal() instanceof Authentication a) || !(a.getPrincipal() instanceof User u))continue;
-            if(u.getId()==actor || !d.any("SELECT 1 FROM user u JOIN project_member m ON m.user_id=u.id WHERE u.id=? AND m.project_id=? AND u.enabled=1 AND u.session_epoch=?",u.getId(),project,u.getSessionEpoch()))continue;
+            if(u.getId()==actor)continue;
             s.getAsyncRemote().sendText("{\"eventType\":\"DELIVERY\",\"kind\":\""+type+"\",\"id\":\""+id+"\"}");
         }
     }

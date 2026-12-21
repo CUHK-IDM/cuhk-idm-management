@@ -1,0 +1,209 @@
+<script setup>
+// 我的任务（9.6）：今天要处理什么、手上有什么、在等谁。
+import { ref, computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import dayjs from 'dayjs'
+import Page from '@/delivery/Layout.vue'
+import { api, useLive, useMe, STATUS, STEPS, stepIndex, flags, day, full, ago, plain, ROLE } from './core'
+import store from '@/modules/store'
+const route = useRoute()
+const router = useRouter()
+const p = route.params.projectId
+const me = useMe()
+const data = ref(null)
+const bucket = ref('')
+async function load() {
+  data.value = await api.get('/projects/' + p + '/my-work')
+}
+load()
+useLive(load)
+const BUCKETS = [
+  ['todo', '今天要处理', '被打回、已延期或今天到期', 'danger'],
+  ['doing', '我在做', '我负责或协助的未完成任务', 'primary'],
+  ['test', '待我测试', '分配给我的待测试和测试中任务', 'purple'],
+  ['archive', '待我归档', '测试已通过，等待归档', 'success'],
+  ['waiting', '等待他人', '已确认完成，等待测试或归档', 'info']
+]
+const visibleBuckets = computed(() =>
+  BUCKETS.filter(([k]) => (k === 'archive' ? me.value.can?.pm : k === 'test' ? me.value.can?.tester || count(k) : true))
+)
+const count = (k) => (data.value?.tasks || []).filter((t) => t.buckets.includes(k)).length
+const shown = computed(() => (data.value?.tasks || []).filter((t) => (bucket.value ? t.buckets.includes(bucket.value) : !t.buckets.every((b) => b === 'waiting'))))
+const waiting = computed(() => (bucket.value ? [] : (data.value?.tasks || []).filter((t) => t.buckets.every((b) => b === 'waiting'))))
+const hello = computed(() => {
+  const h = new Date().getHours()
+  return (h < 11 ? '早上好' : h < 13 ? '中午好' : h < 18 ? '下午好' : '晚上好') + '，' + (store.get('user')?.nickname || '')
+})
+// 14 天日程
+const days = computed(() => Array.from({ length: 14 }, (_, i) => dayjs().startOf('day').add(i, 'day')))
+const onDay = (d) => {
+  const out = []
+  for (const t of data.value?.tasks || []) {
+    if (t.due_time && dayjs(t.due_time).isSame(d, 'day') && ['TODO', 'DEV'].includes(t.status)) out.push({ kind: 'due', t, text: t.name })
+    for (const n of t.nodes || []) if (!n.done_at && dayjs(n.planned_date).isSame(d, 'day')) out.push({ kind: 'node', t, text: n.name })
+  }
+  for (const r of data.value?.requirements || []) if (r.design_due && dayjs(r.design_due).isSame(d, 'day')) out.push({ kind: 'req', r, text: r.name })
+  return out
+}
+const overdueCount = computed(() => (data.value?.tasks || []).filter((t) => t.overdue_days > 0 && t.participant).length)
+// 主要动作
+function main(t) {
+  const self = me.value.userId
+  if (t.status === 'TODO' && t.participant) return ['开始任务', 'start']
+  if (t.status === 'DEV' && t.participant) return [t.case_count ? '确认完成' : '查看（缺用例）', t.case_count ? 'complete' : '']
+  if (t.status === 'WAIT_TEST' && t.tester_id === self) return ['开始测试', 'startTest']
+  if (t.status === 'TESTING' && t.tester_id === self) return ['录入结果', 'test']
+  if (t.status === 'WAIT_ARCHIVE' && me.value.can?.pm) return ['归档', 'archive']
+  return ['查看', '']
+}
+const open = (t, intent) => router.replace({ query: { ...route.query, task: t.id, ...(intent ? { intent } : {}) } })
+const step = (t) => stepIndex(t.status)
+const nodeText = (t) => {
+  const next = (t.nodes || []).find((n) => !n.done_at)
+  return next ? '下一节点：' + next.name + '（' + day(next.planned_date) + '）' : ''
+}
+const role = (t) => {
+  const self = me.value.userId
+  if (t.owner_id === self) return '负责'
+  if ((t.collaborator_ids || []).includes(self)) return '协助'
+  if (t.tester_id === self) return '测试'
+  return ''
+}
+const ACT = { PROGRESS: '提交进展', FLOW: '' }
+</script>
+<template>
+  <Page :title="hello" :caption="data ? '你在本项目的角色：' + (data.roles || []).map((r) => ROLE[r]).join('、') + (overdueCount ? '。有 ' + overdueCount + ' 项任务已延期，请优先处理' : '') : ''">
+    <div v-if="data">
+      <div class="buckets">
+        <div v-for="[k, name, tip, color] in visibleBuckets" :key="k" class="bucket" :class="[color, { on: bucket === k }]" role="button" tabindex="0" :title="tip" @click="bucket = bucket === k ? '' : k" @keydown.enter="bucket = bucket === k ? '' : k">
+          <div class="bn">{{ name }}</div>
+          <div class="bv">{{ count(k) }}</div>
+          <div class="bt">{{ tip }}</div>
+        </div>
+      </div>
+
+      <section v-if="data.requirements.length && !bucket" class="delivery-card reqs">
+        <h3>需求待办</h3>
+        <div v-for="r in data.requirements" :key="r.id" class="rq" @click="router.push('/projects/' + p + '/requirements/' + r.id + '?tab=design')">
+          <el-tag size="small" :type="r.todo === 'DESIGN' ? 'warning' : 'danger'">{{ r.todo === 'DESIGN' ? '编写设计' : '评审设计' }}</el-tag>
+          <span class="rn">{{ r.code }} {{ r.name }}</span>
+          <span class="muted" :class="{ late: r.design_due && dayjs(r.design_due).isBefore(dayjs()) }">设计截止 {{ full(r.design_due) }}</span>
+        </div>
+      </section>
+
+      <section class="delivery-card">
+        <h3>未来两周</h3>
+        <div class="days">
+          <div v-for="d in days" :key="d.valueOf()" class="dc" :class="{ we: d.day() === 0 || d.day() === 6, today: d.isSame(dayjs(), 'day') }">
+            <div class="dh">{{ d.isSame(dayjs(), 'day') ? '今天' : d.format('M/D') }}<small>{{ '日一二三四五六'[d.day()] }}</small></div>
+            <div v-for="(it, i) in onDay(d)" :key="i" class="di" :class="it.kind" :title="it.text" @click="it.t ? open(it.t) : router.push('/projects/' + p + '/requirements/' + it.r.id)">{{ it.text }}</div>
+          </div>
+        </div>
+      </section>
+
+      <h3 class="list-title">{{ bucket ? BUCKETS.find((b) => b[0] === bucket)[1] : '我的任务' }} <span class="muted">{{ shown.length }} 项</span></h3>
+      <el-empty v-if="!shown.length" :description="bucket ? '这里没有任务' : '手上没有任务，可以休息一下'" :image-size="80" />
+      <article v-for="t in shown" :key="t.id" class="tc" :class="{ returned: t.returned }" @click="open(t)">
+        <div class="tc-main">
+          <div class="tc-top">
+            <span class="code">{{ t.code }}</span>
+            <span v-if="role(t)" class="role">{{ role(t) }}</span>
+            <el-tag v-if="t.returned" size="small" type="danger" effect="dark">测试打回 · 第 {{ t.test_round }} 轮</el-tag>
+            <el-tag v-for="f in flags(t)" :key="f.text" size="small" :type="f.type" effect="plain">{{ f.text }}</el-tag>
+          </div>
+          <div class="tc-name">{{ t.name }}</div>
+          <div class="tc-sub">{{ t.internal || !t.requirement_id ? '内部安排' : t.requirement_name }} · 截止 {{ full(t.due_time) }}<template v-if="nodeText(t)"> · {{ nodeText(t) }}</template></div>
+          <div v-if="t.last_progress" class="tc-last">最近进展（{{ t.last_progress.nickname }}，{{ ago(t.last_progress.created_at) }}）：{{ plain(t.last_progress.content).slice(0, 80) }}</div>
+        </div>
+        <div class="tc-side">
+          <div class="steps" :title="STATUS[t.status]?.name">
+            <template v-for="(s, i) in STEPS" :key="s[0]">
+              <i :class="{ done: i < step(t), cur: i === step(t) }" />
+              <b v-if="i < STEPS.length - 1" :class="{ done: i < step(t) }" />
+            </template>
+          </div>
+          <div class="sname" :style="{ color: STATUS[t.status]?.color }">{{ STATUS[t.status]?.name }}</div>
+          <el-button :type="main(t)[1] ? 'primary' : ''" size="small" @click.stop="open(t, main(t)[1])">{{ main(t)[0] }}</el-button>
+        </div>
+      </article>
+      <template v-if="waiting.length">
+        <h3 class="list-title">等待他人 <span class="muted">{{ waiting.length }} 项，已确认完成</span></h3>
+        <article v-for="t in waiting" :key="t.id" class="tc slim" @click="open(t)">
+          <div class="tc-main">
+            <span class="code">{{ t.code }}</span> {{ t.name }}
+            <span class="muted"> · {{ STATUS[t.status]?.name }}{{ t.tester_name && t.status !== 'WAIT_ARCHIVE' ? '，测试人 ' + t.tester_name : '' }}</span>
+          </div>
+        </article>
+      </template>
+
+      <section class="delivery-card activity">
+        <h3>最近动态</h3>
+        <el-empty v-if="!data.activity.length" description="暂无动态" :image-size="60" />
+        <div v-for="(x, i) in data.activity" :key="i" class="act" @click="open({ id: x.issue_id })">
+          <span class="muted">{{ ago(x.at) }}</span>
+          <b>{{ x.actor_name || '系统' }}</b>
+          <span>{{ ACT[x.kind] }}「{{ x.task_name }}」</span>
+          <span class="muted txt">{{ plain(x.content) }}</span>
+        </div>
+      </section>
+    </div>
+    <div v-else v-loading="true" style="height: 300px" />
+  </Page>
+</template>
+<style scoped>
+.buckets { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.bucket { border-radius: 10px; padding: 14px 16px; cursor: pointer; border: 2px solid transparent; background: var(--el-fill-color-light); transition: transform 0.1s; }
+.bucket:hover { transform: translateY(-1px); }
+.bucket.on { border-color: currentColor; }
+.bucket.danger { color: var(--el-color-danger); background: var(--el-color-danger-light-9); }
+.bucket.primary { color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+.bucket.purple { color: #7347c9; background: #7347c914; }
+.bucket.success { color: var(--el-color-success); background: var(--el-color-success-light-9); }
+.bucket.info { color: var(--el-text-color-regular); }
+.bn { font-size: 13px; font-weight: 600; }
+.bv { font-size: 30px; font-weight: 700; margin: 4px 0; }
+.bt { font-size: 12px; opacity: 0.75; color: var(--el-text-color-secondary); }
+h3 { font-size: 15px; margin: 0 0 12px; }
+.list-title { margin: 18px 0 10px; }
+.muted { color: var(--el-text-color-secondary); font-size: 12px; font-weight: normal; }
+.late { color: var(--el-color-danger); }
+.reqs .rq { display: flex; gap: 10px; align-items: center; padding: 6px; border-radius: 6px; cursor: pointer; }
+.reqs .rq:hover { background: var(--el-fill-color-light); }
+.rn { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
+.days { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px; overflow-x: auto; }
+.dc { min-width: 70px; background: var(--el-fill-color-lighter); border-radius: 6px; padding: 5px; min-height: 70px; }
+.dc.we { opacity: 0.7; }
+.dc.today { background: var(--el-color-primary-light-9); outline: 1px solid var(--el-color-primary-light-5); }
+.dh { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.dh small { font-weight: normal; margin-left: 3px; color: var(--el-text-color-secondary); }
+.di { font-size: 11px; padding: 2px 4px; border-radius: 3px; margin-bottom: 3px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; background: var(--el-bg-color); border-left: 2px solid var(--el-color-danger); }
+.di.node { border-left-color: var(--el-color-primary); }
+.di.req { border-left-color: var(--el-color-warning); }
+.tc { display: flex; gap: 16px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; padding: 14px 16px; margin-bottom: 10px; background: var(--el-bg-color); cursor: pointer; transition: box-shadow 0.15s; }
+.tc:hover { box-shadow: 0 2px 12px #0001; }
+.tc.returned { border-left: 4px solid var(--el-color-danger); }
+.tc.slim { padding: 9px 16px; font-size: 13px; }
+.tc-main { flex: 1; min-width: 0; }
+.tc-top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+.code { font-family: monospace; color: var(--el-text-color-secondary); }
+.role { background: var(--el-fill-color); border-radius: 4px; padding: 0 6px; font-size: 12px; }
+.tc-name { font-size: 15px; font-weight: 600; margin: 5px 0; }
+.tc-sub { font-size: 12px; color: var(--el-text-color-secondary); }
+.tc-last { font-size: 12px; color: var(--el-text-color-regular); margin-top: 6px; background: var(--el-fill-color-lighter); padding: 4px 8px; border-radius: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tc-side { flex: none; width: 170px; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 6px; }
+.steps { display: flex; align-items: center; }
+.steps i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--el-border-color); box-sizing: border-box; }
+.steps i.done { background: var(--el-color-success); border-color: var(--el-color-success); }
+.steps i.cur { border-color: var(--el-color-primary); background: var(--el-color-primary-light-7); }
+.steps b { width: 16px; height: 2px; background: var(--el-border-color); }
+.steps b.done { background: var(--el-color-success); }
+.sname { font-size: 12px; font-weight: 600; }
+.activity { margin-top: 18px; }
+.act { display: flex; gap: 8px; align-items: baseline; font-size: 13px; padding: 5px 4px; cursor: pointer; border-radius: 5px; }
+.act:hover { background: var(--el-fill-color-light); }
+.act .txt { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 760px) {
+  .tc { flex-direction: column; }
+  .tc-side { width: auto; flex-direction: row; align-items: center; justify-content: space-between; }
+}
+</style>

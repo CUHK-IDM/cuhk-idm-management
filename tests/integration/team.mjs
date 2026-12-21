@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import { client } from './client.mjs'
 import assert from 'node:assert/strict'
 const users = JSON.parse(fs.readFileSync('.local/accounts.json'))
-const { pid: p, sid: s, iid } = JSON.parse(fs.readFileSync('.local/baseline.json'))
+const { pid: p, sid: s } = JSON.parse(fs.readFileSync('.local/baseline.json'))
 const clients = await Promise.all(
   users.map(async (u) => {
     const c = client()
@@ -16,19 +16,18 @@ const api = admin.call,
   root = '/projects/' + p
 const project = await api(root),
   t = await api(root + '/teams')
-const catalog = async () => (await api(root + '/catalog')).items
-const groups = project.issueGroups,
-  deliver = users[3].id
+const tasks = async () => (await api(root + '/tasks?sprintId=' + s)).tasks
+const due = new Date(Date.now() + 5 * 86400000).toISOString()
 const newItem = (name, idx) => ({
   name,
-  type: 'TASK',
   priority: idx % 3 === 0 ? 'MAJOR' : 'NORMAL',
-  projectId: p,
-  sprint: { id: s },
+  sprintId: s,
   teamId: t.teams[idx % 2].id,
+  dueTime: due,
+  description: '演示数据：' + name,
   criteria: '验证操作路径，核对导出结果，保留回归记录。',
-  owner: { id: idx < 5 ? deliver : users[idx + 1].id },
-  acceptorId: users[4].id
+  ownerId: users[idx < 5 ? 3 : idx + 1].id,
+  cases: idx < 6 ? [{ name: name + ' 主流程', steps: ['打开订单列表', '执行操作'], expected: '结果正确' }] : []
 })
 const sample = [
   '梳理空订单导出规则',
@@ -44,56 +43,35 @@ const sample = [
   '回归订单列表搜索',
   '整理导出使用说明'
 ]
-let board = await catalog()
-for (let [idx, name] of sample.entries())
-  if (!board.some((i) => i.name === name)) await api('/issues', newItem(name, idx))
-board = await catalog()
-let idOf = (name) => board.find((i) => i.name === name).id
-const move = async (id, n) =>
-  api('/issues/' + id + '/move/' + groups[n].id + '?revision=' + (await api('/issues/' + id)).revision, {})
-for (let name of sample.slice(0, 8)) if (board.find((i) => i.name === name).stage === 'TODO') await move(idOf(name), 1)
+let board = await tasks()
+for (let [idx, name] of sample.entries()) if (!board.some((i) => i.name === name)) await api(root + '/tasks', newItem(name, idx))
+board = await tasks()
+const idOf = (name) => board.find((i) => i.name === name).id
+const owner = (name) => clients.find((c) => String(c.user.id) === board.find((i) => i.name === name).owner_id)
 if (!fs.existsSync('.local/staged')) {
-  assert((await catalog()).filter((i) => i.stage === 'DEV').length > 6)
+  for (let name of sample.slice(0, 8)) await owner(name).call('/tasks/' + idOf(name) + '/progress', { content: '开始处理：' + name })
+  assert((await tasks()).filter((i) => i.status === 'DEV').length >= 8)
   console.log('unlimited development column verified')
   for (let i = 0; i < 4; i++) {
-    let id = idOf(sample[i])
-    let get = () => api('/issues/' + id)
-    let current = await get()
-    if (current.issueGroup.stage === 'DEV') {
-      await dev.call('/issues/' + id + '/delivery', {
-        revision: current.revision,
-        note: '核对权限与边界条件通过',
-        codeChange: true,
-        checksPassed: true,
-        artifact: 'OMS / 示例合并请求 #' + (35 + i)
-      })
-    }
+    const id = idOf(sample[i])
+    const current = await api('/tasks/' + id)
+    await owner(sample[i]).call('/tasks/' + id + '/complete', { revision: current.revision, summary: '核对权限与边界条件通过', links: ['OMS / 示例合并请求 #' + (35 + i)], auto: true })
   }
-  assert((await catalog()).filter((i) => i.stage === 'TEST').length > 3)
-  let id = idOf(sample[6])
-  await api('/issues/' + id + '/blockers', {
-    revision: (await api('/issues/' + id)).revision,
-    note: '等待测试环境的任务队列就绪',
-    helperId: users[5].id,
-    untilAt: '2026-12-16T15:30:00'
-  })
+  assert((await tasks()).filter((i) => i.status === 'WAIT_TEST').length >= 4)
+  await owner(sample[6]).call('/tasks/' + idOf(sample[6]) + '/blockers', { reason: '等待测试环境的任务队列就绪', helperId: users[5].id, untilAt: '2026-12-16T15:30:00' })
   fs.writeFileSync('.local/staged', 'ok')
 }
-const old = await api('/issues/' + iid)
-await api(
-  '/issues/' + iid,
-  {
-    ...old,
-    description: old.description?.includes('验证角色')
-      ? '财务导出规则与接口字段核对'
-      : '验证角色权限、业务时区与单次导出范围'
-  },
-  'PUT'
-)
-await dev.call('/issues/' + iid, old, 'PUT', 409)
-await dev.call(root + '/teams', { name: '临时协作组' })
+const iid = idOf(sample[8])
+const old = await api('/tasks/' + iid)
+const edit = (row, description) => ({ revision: row.revision, name: row.name, sprintId: row.sprint_id, ownerId: row.owner_id, teamId: row.team_id, dueTime: row.due_time, priority: row.priority, description, criteria: row.criteria, collaboratorIds: row.collaborator_ids })
+await api('/tasks/' + iid, edit(old, '财务导出规则与接口字段核对'), 'PUT')
+await api('/tasks/' + iid, edit(old, '验证角色权限、业务时区与单次导出范围'), 'PUT', 409)
+// 开启按角色限制时，小组只由项目经理维护
+await dev.call(root + '/teams', { name: '临时协作组' }, 'POST', 403)
+await api(root + '/teams', { name: '临时协作组' })
 const tempTeam = (await api(root + '/teams')).teams.find((t) => t.name === '临时协作组')
-await qa.call(root + '/teams/' + tempTeam.id, undefined, 'DELETE')
+await qa.call(root + '/teams/' + tempTeam.id, undefined, 'DELETE', 403)
+await api(root + '/teams/' + tempTeam.id, undefined, 'DELETE')
 await dev.call('/users/batch', { rows: [] }, 'POST', 403)
 const file = '.local/doc-id'
 let doc = fs.existsSync(file)
@@ -150,11 +128,11 @@ const dt = [],
   routes = [
     root,
     '/sprints/' + s,
-    root + '/catalog',
-    root + '/metrics',
-    '/issues/' + iid,
+    root + '/board',
+    root + '/my-work',
+    '/tasks/' + iid,
     root + '/teams',
-    root + '/releases'
+    root + '/tasks'
   ]
 await Promise.all(
   clients.map(async (c, i) => {
@@ -215,15 +193,15 @@ if (process.env.DELIVERY_FIXTURE === 'isolated') {
       )
     )
     const start = performance.now()
-    const created = await api('/issues', { projectId: p, type: 'TASK', name: '协作通知核对', sprint: { id: s } })
+    const created = await api(root + '/tasks', { ...newItem('协作通知核对', 1), cases: [] })
     const notified = () => connected.slice(1).filter(({ seen }) => seen.has(created.id)).length
     while (performance.now() - start < 6000 && notified() < 19) await new Promise((resolve) => setTimeout(resolve, 30))
     assert.equal(notified(), 19)
     const latency = Math.round(performance.now() - start)
     await Promise.all(
       clients.map(async (c) => {
-        const board = await c.call('/sprints/' + s)
-        assert(board.issues.some((i) => i.id === created.id && i.name === created.name))
+        const board = await c.call(root + '/board?sprintId=' + s)
+        assert(board.tasks.some((i) => i.id === created.id && i.name === created.name))
       })
     )
     console.log(
@@ -279,6 +257,10 @@ await guest.call(links)
 await guest.call(links, shared, 'POST', 403)
 await guest.call(root + '/releases', { name: '只读访客' }, 'POST', 403)
 await guest.call(root + '/teams', { name: '只读访客' }, 'POST', 403)
-await guest.call('/issues', { name: '只读访客', type: 'REQUIREMENT', projectId: p }, 'POST', 403)
+await guest.call(root + '/tasks', newItem('只读访客', 1), 'POST', 403)
+await guest.call('/tasks/' + iid + '/progress', { kind: 'COMMENT', content: '访客评论' }, 'POST', 403)
+assert.deepEqual((await guest.call(root + '/me')).roles, ['GUEST'])
+assert((await guest.call(root + '/board')).tasks.length > 0)
 await api(memberRoute + '/developer', {}, 'PUT')
+assert.deepEqual((await guest.call(root + '/me')).roles, ['DEV'])
 console.log('Collaborative project editing, owner-only membership and read-only guest verified')

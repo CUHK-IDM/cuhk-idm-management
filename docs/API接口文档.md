@@ -1,5 +1,20 @@
 # API 接口文档
 
+## 第一期：分级权限（默认关闭）
+
+以下接口 ID 使用十进制字符串。项目配置版本取 GET /projects/{p}/teams 返回的 actions.revision；该对象还包含 tiered、canConfigure、canCreate、canSuggest、canReview 和 managedTeams。原共享编辑规则适用于开关关闭时。
+
+| 接口 | 请求与约束 |
+| --- | --- |
+| PUT /projects/{p}/tiered-permission | 项目负责人提交 enabled、revision |
+| PUT /projects/{p}/members/{mid}/scope | 项目负责人提交 revision、teamIds、可选 role（MANAGER 或 DEVELOPER），mid 是成员关系 ID；降级时传空范围 |
+| GET /issues/{id}/actions | 返回 canEdit、canAssign、canStart、canSubmit、canDelete、canReopen、canSuggest、canProgress、tiered |
+| PUT /issues/{id} | 保留原修订号；开启后变更负责人须提供 reason（最多 500 字），无权改派返回 403，冲突 409 |
+| POST /projects/{p}/suggestions | 正式成员提交 title、reason，可携带 issueId 及该卡 revision；返回建议 id |
+| GET /projects/{p}/suggestions?state=PENDING | 按管辖范围列出建议；可选 ACCEPTED、REJECTED |
+| POST /projects/{p}/suggestions/{id}/accept | 建议 revision、可选 ownerId；返回新 issueId，重复审核返回 409 |
+| POST /projects/{p}/suggestions/{id}/reject | 建议 revision、必填 reason；无来源建议由项目负责人处理 |
+
 完整控制器定义见 [OpenAPI JSON](openapi.json)。它由本机运行实例导出，服务器基址已改为同源 `/api`。Spring Security 处理的登录与退出、WebSocket 以及动态动作的细分值以下文为准。可运行的请求见 [client.mjs](../tests/integration/client.mjs) 和 [flow.mjs](../tests/integration/flow.mjs)。
 
 ## 1　会话
@@ -93,6 +108,7 @@ GET `/issues/{id}/delivery` 的 runs 只返回当前卡片、本轮提测后的�
 - GET 或 POST `/projects/{p}/releases` 列表或新建。GET 或 PUT `/releases/{id}` 获取或更新。读取的版本字段使用 version_no、owner_id 等下划线名称，写入时采用下方驼峰名称。更新需要当前 revision。
 - POST `/releases/{id}/issues` 或 `/releases/{id}/reports` 用 `{"revision":2,"ids":["100","101"]}` 整组替换关联。传空数组清空。修改范围后需重新确认发布清单。
 - GET `/releases/{id}/checks` 返回八项检查。POST `/releases/{id}/{action}` 传 revision 与 note。动作 approve、ready、plan、publish、verify、rollback 分别用于确认发布范围、可发布、撤回、登记上线、验证和回退。上线、验证与回退说明必填。
+- `POST /releases/{id}/regression` 创建版本专属回归计划，按该版本交付范围收集已绑定核心用例；`GET /releases/{id}` 返回 `regressionTests`。关联报告必须由同项目、同版本的回归计划生成。
 - 旧接口兼容，项目导航已移除统计页面。GET `/projects/{p}/metrics` 支持 teamId、sprintId、releaseId、from、to，日期为 YYYY-MM-DD。返回工作项、缺陷、测试、发布及平均时长统计。
 
 ```json
@@ -105,3 +121,14 @@ GET `/issues/{id}/delivery` 的 runs 只返回当前卡片、本轮提测后的�
 ```
 
 示例 ID 均为占位值。开发端 WebSocket 路径为 `/ws/{项目ID}/{迭代ID}`，部署端为 `/api/websocket/{项目ID}/{迭代ID}`。连接使用登录 Cookie。收到事件后重新读取相关数据，重连后重新加载看板。
+
+## 四期接口
+
+- `GET/POST/DELETE /issues/{id}/collaborators`：读取、增加和移除协助成员。
+- `GET/POST/PUT/DELETE /issues/{id}/milestones`：维护任务时间线节点；`POST .../{mid}/done` 完成节点。
+- `GET/POST/PUT/DELETE /projects/{p}/milestone-templates`：管理节点模板。
+- `POST /issues/{id}/delay-requests`、`GET /projects/{p}/delay-requests`、`POST /issues/{id}/delay-requests/{rid}/approve|reject`：延期申请和审批。
+- `GET /projects/{p}/overview`：项目风险、迭代进度、到期任务、人员负载和需求进度。
+- `GET/POST/DELETE /issues/{id}/test-cases`：任务测试用例多对多绑定。
+
+所有写接口都要求当前 revision；跨项目关联返回 422，权限不足返回 403，版本过期返回 409。

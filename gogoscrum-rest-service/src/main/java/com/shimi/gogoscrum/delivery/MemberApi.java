@@ -1,0 +1,168 @@
+package com.shimi.gogoscrum.delivery;
+
+import static com.shimi.gogoscrum.delivery.Delivery.*;
+
+import java.util.*;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+
+/** 当前用户在项目中的身份、菜单，以及成员角色维护。 */
+@RestController
+@Transactional
+public class MemberApi {
+  final Delivery d;
+  final Access a;
+
+  public MemberApi(Delivery d, Access a) {
+    this.d = d;
+    this.a = a;
+  }
+
+  @GetMapping("/projects/{p}/me")
+  public Map<String, Object> me(@PathVariable long p) {
+    var w = a.read(p);
+    var menus = new ArrayList<String>();
+    boolean manager = w.pm() || w.product() || w.lead() || w.admin();
+    if (manager) menus.add("overview");
+    if (w.formal()) menus.add("my");
+    menus.add("board");
+    if (a.seesRequirements(w)) menus.add("requirements");
+    menus.add("tasks");
+    if (w.pm() || w.product() || w.lead() || w.admin()) menus.add("sprints");
+    if (w.pm() || w.product()) menus.add("releases");
+    menus.add("knowledge");
+    if (a.managesMembers(w) || w.formal()) menus.add("settings");
+    String home =
+        (w.pm() || w.product()) ? "overview" : w.formal() ? "my" : manager ? "overview" : "board";
+    var m = new LinkedHashMap<String, Object>();
+    m.put("userId", "" + w.user());
+    m.put("member", w.member());
+    m.put("admin", w.admin());
+    m.put("restricted", w.restricted());
+    m.put("roles", w.roles());
+    m.put("roleNames", w.roles().stream().map(Access.ROLE_NAMES::get).toList());
+    m.put("leadTeams", w.leadTeams().stream().map(String::valueOf).toList());
+    m.put(
+        "can",
+        Map.of(
+            "pm", w.pm(),
+            "product", w.product(),
+            "lead", w.lead(),
+            "tester", w.tester(),
+            "formal", w.formal(),
+            "manageMembers", a.managesMembers(w),
+            "manageSprints", a.managesSprints(w),
+            "seeRequirements", a.seesRequirements(w),
+            "createRequirement", a.createsRequirement(w),
+            "createTask", w.pm() || (w.formal() && (!w.restricted() || w.product() || !w.leadTeams().isEmpty() && w.roles().contains("LEAD")))));
+    m.put("menus", menus);
+    m.put("home", home);
+    m.put(
+        "settings",
+        d.db.queryForMap(
+            "SELECT due_soon_days,stale_days,permission_revision FROM project WHERE id=?", p));
+    return m;
+  }
+
+  /** 可被选择的成员：按角色过滤，供负责人、协助人、测试人、评审人下拉使用。 */
+  @GetMapping("/projects/{p}/people")
+  public List<Map<String, Object>> people(@PathVariable long p) {
+    a.read(p);
+    return Access.out(
+        d.db.queryForList(
+            """
+SELECT CAST(m.id AS CHAR) member_id,CAST(u.id AS CHAR) user_id,u.nickname,u.username,m.role legacy_role,
+COALESCE((SELECT GROUP_CONCAT(r.role ORDER BY FIELD(r.role,'PM','PRODUCT','LEAD','DEV','TEST','GUEST')) FROM project_member_role r WHERE r.member_id=m.id),
+  CASE m.role WHEN 'OWNER' THEN 'PM' WHEN 'GUEST' THEN 'GUEST' WHEN 'MANAGER' THEN 'LEAD' ELSE 'DEV' END) roles,
+(SELECT GROUP_CONCAT(s.team_id) FROM project_member_scope s JOIN project_team t ON t.id=s.team_id WHERE s.member_id=m.id AND t.project_id=m.project_id) lead_teams,
+(SELECT CAST(tm.team_id AS CHAR) FROM project_team_member tm JOIN project_team t ON t.id=tm.team_id WHERE tm.user_id=u.id AND t.project_id=m.project_id AND tm.is_main=1 LIMIT 1) main_team_id,
+(SELECT GROUP_CONCAT(tm.team_id ORDER BY tm.is_main DESC) FROM project_team_member tm JOIN project_team t ON t.id=tm.team_id WHERE tm.user_id=u.id AND t.project_id=m.project_id) team_ids
+FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1
+WHERE m.project_id=? ORDER BY FIELD(m.role,'OWNER','MANAGER','DEVELOPER','GUEST'),u.nickname
+""",
+            p));
+  }
+
+  public record Roles(Integer revision, List<String> roles, List<Long> teamIds) {}
+
+  /** 设置成员角色（多选）和组长管辖小组。项目经理或系统管理员。 */
+  @PutMapping("/projects/{p}/members/{mid}/roles")
+  public void roles(@PathVariable long p, @PathVariable long mid, @RequestBody Roles in) {
+    var w = a.who(p);
+    allow(a.managesMembers(w));
+    if (in.revision() == null
+        || d.db.update(
+                "UPDATE project SET permission_revision=permission_revision+1 WHERE id=? AND permission_revision=?",
+                p,
+                in.revision())
+            != 1) throw conflict();
+    var row = d.one("SELECT user_id,role FROM project_member WHERE id=? AND project_id=? FOR UPDATE", mid, p);
+    require(in.roles() != null && !in.roles().isEmpty(), "请至少选择一个角色");
+    require(Access.ROLES.containsAll(in.roles()), "无效的角色");
+    var roles = new TreeSet<String>(Comparator.comparingInt(Access.ROLES::indexOf));
+    roles.addAll(in.roles());
+    require(!roles.contains("GUEST") || roles.size() == 1, "访客不能同时拥有其他角色");
+    var teams = in.teamIds() == null ? List.<Long>of() : in.teamIds();
+    require(roles.contains("LEAD") || teams.isEmpty(), "只有组长需要设置管辖小组");
+    require(!roles.contains("LEAD") || !teams.isEmpty(), "请为组长选择至少一个管辖小组");
+    require(!"OWNER".equals(row.get("role")) || roles.contains("PM"), "项目所有者必须保留项目经理角色；如需调整，请先移交项目");
+    boolean wasPm = a.roles(mid, "" + row.get("role")).contains("PM");
+    if (wasPm && !roles.contains("PM"))
+      require(
+          d.count(
+                  "SELECT COUNT(*) FROM project_member m JOIN project_member_role r ON r.member_id=m.id AND r.role='PM'"
+                      + " JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.project_id=? AND m.id<>?",
+                  p,
+                  mid)
+              > 0,
+          "项目至少需要保留一位项目经理");
+    d.db.update("DELETE FROM project_member_role WHERE member_id=?", mid);
+    for (String r : roles) d.db.update("INSERT INTO project_member_role(member_id,role) VALUES(?,?)", mid, r);
+    d.db.update("DELETE FROM project_member_scope WHERE member_id=?", mid);
+    for (Long t : new TreeSet<>(teams)) {
+      d.one("SELECT id FROM project_team WHERE project_id=? AND id=?", p, t);
+      d.db.update("INSERT INTO project_member_scope(member_id,team_id) VALUES(?,?)", mid, t);
+    }
+    // 项目所有者唯一，由「移交项目」维护；其余成员按是否访客写入旧的项目身份
+    String legacy = "OWNER".equals(row.get("role")) ? "OWNER" : roles.contains("GUEST") ? "GUEST" : "DEVELOPER";
+    d.db.update("UPDATE project_member SET role=? WHERE id=?", legacy, mid);
+    d.log("MEMBER_ROLES", mid);
+    d.signal(p, "PERMISSION", mid);
+  }
+
+  public record Switch(Integer revision, Boolean enabled) {}
+
+  /** 按角色限制权限的开关。 */
+  @PutMapping("/projects/{p}/role-restriction")
+  public void restriction(@PathVariable long p, @RequestBody Switch in) {
+    var w = a.who(p);
+    allow(a.managesMembers(w));
+    require(in.enabled() != null, "请选择权限模式");
+    if (in.revision() == null
+        || d.db.update(
+                "UPDATE project SET permission_revision=permission_revision+1,tiered_permission=? WHERE id=? AND permission_revision=?",
+                in.enabled(),
+                p,
+                in.revision())
+            != 1) throw conflict();
+    d.log(in.enabled() ? "ROLE_RESTRICTION_ON" : "ROLE_RESTRICTION_OFF", p);
+    d.signal(p, "PERMISSION", p);
+  }
+
+  public record Settings(Integer revision, Integer dueSoonDays, Integer staleDays) {}
+
+  @PutMapping("/projects/{p}/delivery-settings")
+  public void settings(@PathVariable long p, @RequestBody Settings in) {
+    allow(a.who(p).pm());
+    require(in.dueSoonDays() != null && in.dueSoonDays() >= 0 && in.dueSoonDays() <= 30, "即将到期天数为 0～30");
+    require(in.staleDays() != null && in.staleDays() >= 1 && in.staleDays() <= 30, "无进展天数为 1～30");
+    if (in.revision() == null
+        || d.db.update(
+                "UPDATE project SET permission_revision=permission_revision+1,due_soon_days=?,stale_days=? WHERE id=? AND permission_revision=?",
+                in.dueSoonDays(),
+                in.staleDays(),
+                p,
+                in.revision())
+            != 1) throw conflict();
+  }
+}

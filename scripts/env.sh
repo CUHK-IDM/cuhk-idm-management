@@ -4,7 +4,7 @@ umask 077
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 export PATH="/opt/homebrew/opt/mysql@8.4/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
-D="$ROOT/.local"
+D="${LOCAL_RUNTIME_DIR:-$ROOT/.local}"
 mkdir -p "$D"/{tools,logs,files,redis,backups}
 chmod 700 "$D"
 for j in "$D"/tools/*/Contents/Home; do

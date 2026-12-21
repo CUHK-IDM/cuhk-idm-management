@@ -1,7 +1,7 @@
 <template>
   <div class="issue-card-outter-container" :class="{ mini: issue?.miniMode }" @mouseenter="checkPermission">
     <el-dropdown
-      v-if="editable"
+      v-if="editable && !tiered"
       size="default"
       trigger="click"
       placement="bottom-start"
@@ -80,6 +80,9 @@
         </div><div class="issue-name">
           <span :title="issue.miniMode ? issue.name : ''">{{ issue.name }}</span>
         </div>
+        <small v-if="issue.nextMilestone && !issue.miniMode">下一节点 · {{issue.nextMilestoneDate}} {{issue.nextMilestone}}</small>
+        <el-tag size="small" type="danger" v-if="issue.overdue">延期</el-tag>
+        <el-tag size="small" type="warning" v-if="issue.nodeOverdue">节点逾期</el-tag>
         <div v-if="issue.blocked || issue.priority==='CRITICAL' || issue.tags?.length" class="issue-tags">
           <el-tag v-if="issue.blocked" type="danger" size="small">阻塞中</el-tag>
           <el-tag v-if="issue.priority==='CRITICAL'" type="warning" size="small">紧急</el-tag>
@@ -196,6 +199,7 @@ export default {
     IssueTypeIcon
   },
   props: {
+    tiered: Boolean,
     issueDetails: {
       type: Object,
       default: () => {
@@ -238,7 +242,7 @@ export default {
     checkPermission() {
       this.editable = false
       let projectMember = this.project.projectMembers.find((member) => member.user.id == this.currentUser.id)
-      if (projectMember.role == 'OWNER' || projectMember.role == 'DEVELOPER') {
+      if (['OWNER','MANAGER','DEVELOPER'].includes(projectMember.role)) {
         this.editable = true
       }
     },

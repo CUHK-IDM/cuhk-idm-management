@@ -27,6 +27,9 @@ import java.util.Optional;
 public class Project extends BaseEntity implements Historical {
     @Serial
     private static final long serialVersionUID = -1160435223851775784L;
+    private String templateType = "SPRINT";
+    public String getTemplateType() { return templateType; }
+    public void setTemplateType(String value) { templateType = value; }
     private String name;
     private String code;
     private Long lastIssueSeq;

@@ -68,6 +68,8 @@
           <span class="member-count">{{ currentProject?.projectMembers?.length }}</span>
         </div>
 
+        <notice-bell />
+
         <el-dropdown trigger="click" @command="userDropCommand">
           <div class="selector current-user-info">
             <avatar :name="currentUser.nickname" :src="currentUser.avatar?.url" :size="20" showName />
@@ -140,11 +142,6 @@
       :originalUserDrawerVisible="editMemberDrawerVisible"
       @onDrawerClosed="drawerClosed" />
     <user-info v-if="userInfoDialogVisible" @userInfoClosed="userInfoClosed" @userInfoUpdated="userInfoUpdated" />
-    <issue-edit
-      v-if="editingIssue?.id"
-      :editIssueId="editingIssue.id"
-      :projectId="currentProject.id"
-      @issueFormClosed="issueDialogClosed" />
   </el-container>
 </template>
 
@@ -161,8 +158,8 @@ import UserInfo from '@/components/user/UserInfo.vue'
 import LanguageSelector from '@/components/common/LanguageSelector.vue'
 import IssueFilter from '@/components/issue/IssueFilter.vue'
 import IssueFinder from '@/components/issue/IssueFinder.vue'
-import IssueEdit from '@/components/issue/IssueEdit.vue'
 import ContactPop from '@/components/common/ContactPop.vue'
+import NoticeBell from '@/v3/NoticeBell.vue'
 import 'element-plus/theme-chalk/display.css'
 
 export default {
@@ -177,8 +174,8 @@ export default {
     LanguageSelector,
     IssueFilter,
     IssueFinder,
-    IssueEdit,
-    ContactPop
+    ContactPop,
+    NoticeBell
   },
   data() {
     return {
@@ -336,7 +333,7 @@ export default {
           name: 'MyProjects'
         })
       } else if (this.projectId != selectedProjectId) {
-        this.$router.push({name:'BoardWithoutSprint',params:{projectId:selectedProjectId}})
+        this.$router.push('/projects/'+selectedProjectId)
       }
     },
     projectDeleted(deletedProject) {
@@ -404,7 +401,7 @@ export default {
     caclProjectMemberRole() {
       if (this.currentProject && this.currentProject.projectMembers) {
         let projectMember = this.currentProject.projectMembers.find((member) => member.user.id == this.currentUser.id)
-        if (projectMember.role == 'OWNER' || projectMember.role == 'DEVELOPER') {
+        if (['OWNER','MANAGER','DEVELOPER'].includes(projectMember.role)) {
           this.currentProject.isDeveloper = true
         } else {
           this.currentProject.isDeveloper = false
@@ -433,9 +430,10 @@ export default {
       this.issueFinderVisible = true
     },
     issueSelected(issue) {
-      if(issue.type==='REQUIREMENT'){this.issueFinderVisible=false;this.$router.push({name:'Requirements',query:{id:issue.id}});return}
-      this.editingIssue = issue
       this.issueFinderVisible = false
+      const base = '/projects/' + this.currentProject.id
+      if (issue.type === 'REQUIREMENT') this.$router.push(base + '/requirements/' + issue.id)
+      else this.$router.push({ path: this.$route.path.startsWith(base + '/') ? this.$route.path : base + '/board', query: { ...this.$route.query, task: issue.id } })
     },
     issueFinderBlur() {
       this.editingIssue = {}

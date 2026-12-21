@@ -40,6 +40,7 @@
                   <i class="iconfont icon-huangguan owner-icon" />
                 </el-tooltip>
               </template>
+              <template v-else-if="scope.row.role == 'MANAGER'">管理人员</template>
               <template v-else-if="scope.row.role == 'DEVELOPER'">
                 <el-tooltip :content="$t('projectMember.developer')" placement="left">
                   <el-icon><UserFilled /></el-icon>

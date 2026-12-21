@@ -1,3 +1,10 @@
 @import './iconfont/iconfont.css';
 @import './main.less';
 @import './variable.less';
+
+// TinyMCE 的下拉菜单与弹窗挂在 body 下的 .tox-tinymce-aux（默认 z-index 1300），
+// Element Plus 对话框从 2000 起递增，编辑器放在对话框里时菜单和弹窗会被遮住，这里统一提到对话框之上。
+.tox.tox-tinymce-aux,
+.tox .tox-dialog-wrap {
+  z-index: 30000 !important;
+}

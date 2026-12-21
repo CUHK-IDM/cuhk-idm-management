@@ -48,7 +48,7 @@ public class ProjectMemberUtils {
      * @param user the user to check
      */
     public static void checkDeveloper(Project project, User user) {
-        if (!hasRole(project, user, Arrays.asList(ProjectMemberRole.OWNER, ProjectMemberRole.DEVELOPER))) {
+        if (!hasRole(project, user, Arrays.asList(ProjectMemberRole.OWNER, ProjectMemberRole.MANAGER, ProjectMemberRole.DEVELOPER))) {
             throw new NoPermissionException("You are not a developer of the project");
         }
     }
