@@ -46,7 +46,11 @@ try {
   const radios = drawer(qa).locator('.case').getByText('通过', { exact: true })
   console.log('result radios:', await radios.count())
   for (let i = 0; i < await radios.count(); i++) await radios.nth(i).click()
-  const progress = drawer(qa).getByText(/^已填写 \d+ \/ \d+ 条/)
+  // 另一个成员的操作会触发抽屉刷新，不能把本轮未提交的结果清空。
+  const refreshed = qa.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith('/tasks/' + task.id))
+  await seedTask(pm, '测试录入期间的并发更新')
+  await (await refreshed).finished()
+  const progress = drawer(qa).getByText(/^已填写 1 \/ 1 条/)
   await progress.waitFor()
   console.log('progress:', await progress.textContent())
   await drawer(qa).getByRole('button', { name: '提交测试结论' }).click()
