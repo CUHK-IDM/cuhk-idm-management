@@ -3,14 +3,17 @@
 import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import Page from '@/delivery/Layout.vue'
 import Gantt from './Gantt.vue'
-import { api, useLive, REQ_STATUS, STATUS } from './core'
+import { api, useLive, REQ_STATUS, STATUS, useMe } from './core'
 const route = useRoute()
 const router = useRouter()
 const p = route.params.projectId
+const me = useMe()
+const canManageEvents = computed(() => me.value?.can?.pm || me.value?.can?.product || me.value?.can?.lead || me.value?.admin)
 const o = ref(null)
-const tl = ref({ tasks: [], requirements: [], teams: [] })
+const tl = ref({ tasks: [], requirements: [], teams: [], events: [] })
 const sprintId = ref(route.query.sprint || '')
 const scale = ref('week')
 const teamId = ref('')
@@ -26,6 +29,65 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+// 事件管理
+const EVENT_TYPE_OPTS = [
+  { value: 'MEETING',   label: '会议' },
+  { value: 'REVIEW',    label: '评审' },
+  { value: 'MILESTONE', label: '里程碑' },
+  { value: 'RELEASE',   label: '版本发布' },
+  { value: 'OTHER',     label: '其他' },
+]
+const eventDialog = ref(false)
+const eventForm = ref({ name: '', eventType: 'MEETING', plannedDate: '', sprintId: null })
+const editingEventId = ref(null)
+const eventBusy = ref(false)
+
+function openEventCreate() {
+  editingEventId.value = null
+  eventForm.value = { name: '', eventType: 'MEETING', plannedDate: dayjs().format('YYYY-MM-DD'), sprintId: sprintId.value || null }
+  eventDialog.value = true
+}
+function openEventEdit(ev) {
+  if (!canManageEvents.value) return
+  editingEventId.value = ev.id
+  eventForm.value = { name: ev.name, eventType: ev.event_type, plannedDate: ev.planned_date, sprintId: ev.sprint_id || null }
+  eventDialog.value = true
+}
+async function saveEvent() {
+  if (!eventForm.value.name?.trim()) return ElMessage.warning('请填写事件名称')
+  if (!eventForm.value.plannedDate) return ElMessage.warning('请选择日期')
+  eventBusy.value = true
+  try {
+    const body = { name: eventForm.value.name.trim(), eventType: eventForm.value.eventType, plannedDate: eventForm.value.plannedDate, sprintId: eventForm.value.sprintId || null }
+    if (editingEventId.value) await api.put('/projects/' + p + '/events/' + editingEventId.value, body)
+    else await api.post('/projects/' + p + '/events', body)
+    eventDialog.value = false
+    await load()
+  } finally {
+    eventBusy.value = false
+  }
+}
+async function toggleEventDone(ev) {
+  if (!canManageEvents.value) return
+  await api.post('/projects/' + p + '/events/' + ev.id + '/done', {})
+  await load()
+}
+async function toggleEventDoneById() {
+  const ev = (tl.value.events || []).find(e => '' + e.id === '' + editingEventId.value)
+  if (ev) await toggleEventDone(ev)
+  eventDialog.value = false
+}
+async function deleteEvent(ev) {
+  if (!canManageEvents.value) return
+  await ElMessageBox.confirm('删除事件"' + ev.name + '"？', '确认删除', { type: 'warning' })
+  await api.del('/projects/' + p + '/events/' + ev.id)
+  await load()
+}
+async function deleteEditingEvent() {
+  eventDialog.value = false
+  await deleteEvent({ id: editingEventId.value, name: eventForm.value.name })
 }
 load()
 useLive(load)
@@ -109,9 +171,11 @@ const riskLimit = ref(8)
               <el-option v-for="t in tl.teams" :key="t.id" :label="t.name" :value="t.id" />
             </el-select>
             <el-radio-group v-model="scale" size="small">
-              <el-radio-button value="week">按周</el-radio-button>
-              <el-radio-button value="month">按月</el-radio-button>
+              <el-radio-button value="day">日</el-radio-button>
+              <el-radio-button value="week">周</el-radio-button>
+              <el-radio-button value="month">月</el-radio-button>
             </el-radio-group>
+            <el-button v-if="canManageEvents" size="small" icon="Plus" @click="openEventCreate">添加事件</el-button>
           </div>
         </div>
         <div class="legend">
@@ -123,7 +187,7 @@ const riskLimit = ref(8)
           <span class="lg-fail">× 测试不通过</span>
         </div>
         <el-alert v-if="tl.truncated" type="warning" :closable="false" title="任务较多，只显示前 300 项，请按小组筛选" style="margin-bottom: 8px" />
-        <Gantt v-if="tl.tasks.length" :tasks="tl.tasks" :requirements="tl.requirements" :scale="scale" @open="openTask" />
+        <Gantt v-if="tl.tasks.length || tl.events?.length" :tasks="tl.tasks" :requirements="tl.requirements" :events="tl.events || []" :scale="scale" @open="openTask" @open-event="openEventEdit" />
         <el-empty v-else description="本迭代还没有任务" :image-size="80" />
       </section>
 
@@ -191,6 +255,34 @@ const riskLimit = ref(8)
       </div>
     </div>
     <div v-else v-loading="true" style="height: 300px" />
+
+    <!-- 事件编辑对话框 -->
+    <el-dialog v-model="eventDialog" :title="editingEventId ? '编辑项目事件' : '添加项目事件'" width="460px">
+      <el-form label-width="80px">
+        <el-form-item label="名称">
+          <el-input v-model="eventForm.name" maxlength="100" placeholder="如：迭代评审会、客户沟通" />
+        </el-form-item>
+        <el-form-item label="类型">
+          <el-select v-model="eventForm.eventType" style="width: 100%">
+            <el-option v-for="t in EVENT_TYPE_OPTS" :key="t.value" :label="t.label" :value="t.value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="日期">
+          <el-date-picker v-model="eventForm.plannedDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="关联迭代">
+          <el-select v-model="eventForm.sprintId" clearable placeholder="不关联" style="width: 100%">
+            <el-option v-for="s in tl.sprints || []" :key="s.id" :label="s.name" :value="s.id" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button v-if="editingEventId" type="danger" plain :loading="eventBusy" @click="deleteEditingEvent">删除</el-button>
+        <el-button v-if="editingEventId" :loading="eventBusy" @click="toggleEventDoneById">标记/取消完成</el-button>
+        <el-button @click="eventDialog = false">取消</el-button>
+        <el-button type="primary" :loading="eventBusy" @click="saveEvent">保存</el-button>
+      </template>
+    </el-dialog>
   </Page>
 </template>
 <style scoped>

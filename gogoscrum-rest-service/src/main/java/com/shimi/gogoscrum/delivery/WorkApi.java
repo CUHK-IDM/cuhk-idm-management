@@ -391,6 +391,17 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
     o.put("requirements", requirementProgress(p, leadOnly));
     o.put("sprints", sprints(p));
     o.put("teams", Access.out(d.db.queryForList("SELECT id,name FROM project_team WHERE project_id=? ORDER BY name", p)));
+    // 项目推进事件（会议/评审/里程碑等）
+    if (sprintId != null && !sprintId.isBlank() && !"ALL".equals(sprintId)) {
+      o.put("events", Access.out(d.db.queryForList(
+          "SELECT id,name,event_type,planned_date,done_at FROM project_event"
+              + " WHERE project_id=? AND (sprint_id=? OR sprint_id IS NULL) ORDER BY planned_date,id",
+          p, num(sprintId))));
+    } else {
+      o.put("events", Access.out(d.db.queryForList(
+          "SELECT id,name,event_type,planned_date,done_at FROM project_event"
+              + " WHERE project_id=? ORDER BY planned_date,id", p)));
+    }
     return o;
   }
 
