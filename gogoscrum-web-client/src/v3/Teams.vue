@@ -140,7 +140,7 @@ const ROLE_TAG = { PM: 'danger', PRODUCT: 'warning', LEAD: 'success', DEV: 'prim
           {{ act.tiered ? '已开启：各项操作按角色限制，例如测试只能由测试角色执行，归档只能由项目经理操作。' : '已关闭：所有正式成员（访客除外）都可以执行全部业务操作。成员与角色仍只能由项目经理管理。' }}
         </p>
       </div>
-      <div v-if="me.can?.pm" class="mode-right">
+      <div v-if="me.can?.manageSettings" class="mode-right">
         <span class="delivery-muted">即将到期提前 {{ me.settings?.due_soon_days }} 天提醒，{{ me.settings?.stale_days }} 个工作日无进展视为停滞</span>
         <el-button link type="primary" @click="openSettings">修改提醒设置</el-button>
       </div>

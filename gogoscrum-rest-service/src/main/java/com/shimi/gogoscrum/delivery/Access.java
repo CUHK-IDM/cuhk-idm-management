@@ -65,6 +65,11 @@ public class Access {
       return member && roles.contains("PM");
     }
 
+    /** 真实持有某角色（不受分级开关影响），用于菜单和管理入口。 */
+    public boolean has(String role) {
+      return member && roles.contains(role);
+    }
+
     public boolean leads(Object teamId) {
       if (!formal()) return false;
       if (!restricted) return true;

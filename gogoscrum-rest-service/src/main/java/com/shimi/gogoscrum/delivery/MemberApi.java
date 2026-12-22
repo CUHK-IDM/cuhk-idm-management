@@ -22,18 +22,19 @@ public class MemberApi {
   public Map<String, Object> me(@PathVariable long p) {
     var w = a.read(p);
     var menus = new ArrayList<String>();
-    boolean manager = w.pm() || w.product() || w.lead() || w.admin();
+    // 菜单与管理入口一律看真实角色，不受分级权限开关影响，避免关闭开关后普通成员出现总览等管理菜单。
+    boolean manager = w.has("PM") || w.has("PRODUCT") || w.has("LEAD") || w.admin();
     if (manager) menus.add("overview");
     if (w.formal()) menus.add("my");
     menus.add("board");
     if (a.seesRequirements(w)) menus.add("requirements");
     menus.add("tasks");
-    if (w.pm() || w.product() || w.lead() || w.admin()) menus.add("sprints");
-    if (w.pm() || w.product()) menus.add("releases");
+    if (manager) menus.add("sprints");
+    if (w.has("PM") || w.has("PRODUCT")) menus.add("releases");
     menus.add("knowledge");
-    if (a.managesMembers(w) || w.formal()) menus.add("settings");
+    if (a.managesMembers(w)) menus.add("settings");
     String home =
-        (w.pm() || w.product()) ? "overview" : w.formal() ? "my" : manager ? "overview" : "board";
+        (w.has("PM") || w.has("PRODUCT")) ? "overview" : w.formal() ? "my" : manager ? "overview" : "board";
     var m = new LinkedHashMap<String, Object>();
     m.put("userId", "" + w.user());
     m.put("member", w.member());
@@ -44,17 +45,18 @@ public class MemberApi {
     m.put("leadTeams", w.leadTeams().stream().map(String::valueOf).toList());
     m.put(
         "can",
-        Map.of(
-            "pm", w.pm(),
-            "product", w.product(),
-            "lead", w.lead(),
-            "tester", w.tester(),
-            "formal", w.formal(),
-            "manageMembers", a.managesMembers(w),
-            "manageSprints", a.managesSprints(w),
-            "seeRequirements", a.seesRequirements(w),
-            "createRequirement", a.createsRequirement(w),
-            "createTask", w.pm() || (w.formal() && (!w.restricted() || w.product() || !w.leadTeams().isEmpty() && w.roles().contains("LEAD")))));
+        Map.ofEntries(
+            Map.entry("pm", w.pm()),
+            Map.entry("product", w.product()),
+            Map.entry("lead", w.lead()),
+            Map.entry("tester", w.tester()),
+            Map.entry("formal", w.formal()),
+            Map.entry("manageMembers", a.managesMembers(w)),
+            Map.entry("manageSettings", w.realPm() || w.admin()),
+            Map.entry("manageSprints", a.managesSprints(w)),
+            Map.entry("seeRequirements", a.seesRequirements(w)),
+            Map.entry("createRequirement", a.createsRequirement(w)),
+            Map.entry("createTask", w.pm() || (w.formal() && (!w.restricted() || w.product() || !w.leadTeams().isEmpty() && w.roles().contains("LEAD"))))));
     m.put("menus", menus);
     m.put("home", home);
     m.put(
@@ -153,7 +155,8 @@ WHERE m.project_id=? ORDER BY FIELD(m.role,'OWNER','MANAGER','DEVELOPER','GUEST'
 
   @PutMapping("/projects/{p}/delivery-settings")
   public void settings(@PathVariable long p, @RequestBody Settings in) {
-    allow(a.who(p).pm());
+    var w = a.who(p);
+    allow(w.realPm() || w.admin());
     require(in.dueSoonDays() != null && in.dueSoonDays() >= 0 && in.dueSoonDays() <= 30, "即将到期天数为 0～30");
     require(in.staleDays() != null && in.staleDays() >= 1 && in.staleDays() <= 30, "无进展天数为 1～30");
     if (in.revision() == null
