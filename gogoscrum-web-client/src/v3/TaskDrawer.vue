@@ -11,7 +11,7 @@ import TaskForm from './TaskForm.vue'
 import Attach from './Attach.vue'
 import PersonSelect from './PersonSelect.vue'
 import DesignView from './DesignView.vue'
-import { api, STATUS, STEPS, stepIndex, PRIORITY, flags, day, full, changed, useLive } from './core'
+import { api, STATUS, STEPS, stepIndex, PRIORITY, flags, day, full, changed, useLive, codeLabel } from './core'
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => route.query.task)
@@ -178,7 +178,7 @@ const editOpen = ref(false)
     <div v-else class="wrap">
       <header>
         <div class="title">
-          <span class="code">{{ t.code }}</span>
+          <span class="code">{{ codeLabel(t.code, 'TASK') }}</span>
           <h2>{{ t.name }}</h2>
         </div>
         <div class="tools">

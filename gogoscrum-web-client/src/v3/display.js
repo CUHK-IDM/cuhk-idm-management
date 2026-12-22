@@ -16,3 +16,14 @@ export function ago(v) {
   if (m < 2880) return '昨天 ' + dayjs(v).format('HH:mm')
   return time(v)
 }
+
+/** 带类型前缀的编号：需求显示 R-N，任务显示 T-N，原始格式 PROJ-N 不变 */
+export function codeLabel(code, type) {
+  if (!code) return ''
+  const dash = code.lastIndexOf('-')
+  if (dash < 0) return code
+  const proj = code.slice(0, dash)
+  const num = code.slice(dash + 1)
+  const prefix = type === 'REQUIREMENT' ? 'R' : 'T'
+  return proj + '-' + prefix + num
+}

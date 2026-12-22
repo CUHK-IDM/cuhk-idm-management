@@ -2,7 +2,7 @@
 // 结束迭代（第 3 章）：列出未完成的任务和需求，勾选后移入目标迭代，其余留在原迭代。
 import { ref, watch, computed } from 'vue'
 import { ElMessage } from 'element-plus'
-import { api, changed, STATUS, REQ_STATUS } from './core'
+import { api, changed, STATUS, REQ_STATUS, codeLabel } from './core'
 const props = defineProps({ sprint: Object })
 const emit = defineEmits(['close', 'done'])
 const data = ref(null)
@@ -63,7 +63,7 @@ async function submit() {
         <h4>未完成的任务（{{ taskIds.length }}/{{ data.tasks.length }} 项将移入）</h4>
         <el-checkbox-group v-model="taskIds" class="list">
           <el-checkbox v-for="t in data.tasks" :key="t.id" :value="t.id">
-            <span class="code">{{ t.code }}</span> {{ t.name }}
+            <span class="code">{{ codeLabel(t.code, 'TASK') }}</span> {{ t.name }}
             <span class="muted">· {{ STATUS[status(t)]?.name }} · {{ t.owner_name || '未指定' }}{{ t.requirement_name ? ' · ' + t.requirement_name : '' }}</span>
           </el-checkbox>
         </el-checkbox-group>
@@ -72,7 +72,7 @@ async function submit() {
         <h4>未完成的需求（{{ reqIds.length }}/{{ data.requirements.length }} 项将移入）</h4>
         <el-checkbox-group v-model="reqIds" class="list">
           <el-checkbox v-for="r in data.requirements" :key="r.id" :value="r.id">
-            <span class="code">{{ r.code }}</span> {{ r.name }} <span class="muted">· {{ REQ_STATUS[r.status]?.name }}</span>
+            <span class="code">{{ codeLabel(r.code, 'REQUIREMENT') }}</span> {{ r.name }} <span class="muted">· {{ REQ_STATUS[r.status]?.name }}</span>
           </el-checkbox>
         </el-checkbox-group>
       </template>

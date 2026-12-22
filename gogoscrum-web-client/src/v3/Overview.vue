@@ -6,7 +6,7 @@ import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import Page from '@/delivery/Layout.vue'
 import Gantt from './Gantt.vue'
-import { api, useLive, REQ_STATUS, STATUS, useMe } from './core'
+import { api, useLive, REQ_STATUS, STATUS, useMe, codeLabel } from './core'
 const route = useRoute()
 const router = useRouter()
 const p = route.params.projectId
@@ -200,7 +200,7 @@ const riskLimit = ref(8)
             <li v-for="(r, i) in o.risks.slice(0, riskLimit)" :key="i" @click="openRisk(r)">
               <el-tag size="small" :type="RISK[r.kind]?.[1]" effect="dark">{{ RISK[r.kind]?.[0] }}</el-tag>
               <div class="rt">
-                <div class="rn">{{ r.code }} {{ r.name }}</div>
+                <div class="rn">{{ codeLabel(r.code, 'REQUIREMENT') }} {{ r.name }}</div>
                 <div class="muted">{{ r.text }}{{ r.owner_name ? ' · 负责人 ' + r.owner_name : '' }}</div>
               </div>
             </li>
@@ -245,7 +245,7 @@ const riskLimit = ref(8)
           <el-empty v-if="!o.requirements.length" description="还没有需求" :image-size="70" />
           <div v-for="r in o.requirements" :key="r.id" class="req" @click="go('requirements/' + r.id)">
             <div class="rq-top">
-              <span class="rn">{{ r.code }} {{ r.name }}</span>
+              <span class="rn">{{ codeLabel(r.code, 'REQUIREMENT') }} {{ r.name }}</span>
               <el-tag size="small" :type="REQ_STATUS[r.status]?.tag">{{ REQ_STATUS[r.status]?.name }}</el-tag>
             </div>
             <el-progress v-if="r.total" :percentage="Math.round((r.done * 100) / r.total)" :stroke-width="6" :format="() => r.done + '/' + r.total" :status="r.overdue ? 'exception' : r.status === 'DONE' ? 'success' : ''" />

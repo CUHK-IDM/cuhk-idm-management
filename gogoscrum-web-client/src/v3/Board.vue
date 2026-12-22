@@ -6,7 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import Page from '@/delivery/Layout.vue'
 import TaskForm from './TaskForm.vue'
-import { api, useMe, useLive, STATUS, PRIORITY, flags, day, boardIntent } from './core'
+import { api, useMe, useLive, STATUS, PRIORITY, flags, day, boardIntent, codeLabel } from './core'
 const route = useRoute()
 const router = useRouter()
 const p = route.params.projectId
@@ -189,7 +189,7 @@ function dueClass(t) {
               @click="open(t)"
               @keydown.enter="open(t)">
               <div class="top">
-                <span class="code">{{ t.code }}</span>
+                <span class="code">{{ codeLabel(t.code, 'TASK') }}</span>
                 <span v-if="t.test_round > 1" class="round">第 {{ t.test_round }} 轮</span>
               </div>
               <div class="name">{{ t.name }}</div>

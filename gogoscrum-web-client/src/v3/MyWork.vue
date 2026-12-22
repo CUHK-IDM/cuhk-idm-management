@@ -4,7 +4,7 @@ import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import Page from '@/delivery/Layout.vue'
-import { api, useLive, useMe, STATUS, STEPS, stepIndex, flags, day, full, ago, plain, ROLE } from './core'
+import { api, useLive, useMe, STATUS, STEPS, stepIndex, flags, day, full, ago, plain, ROLE, codeLabel } from './core'
 import store from '@/modules/store'
 const route = useRoute()
 const router = useRouter()
@@ -86,7 +86,7 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
         <h3>需求待办</h3>
         <div v-for="r in data.requirements" :key="r.id" class="rq" @click="router.push('/projects/' + p + '/requirements/' + r.id + '?tab=design')">
           <el-tag size="small" :type="r.todo === 'DESIGN' ? 'warning' : 'danger'">{{ r.todo === 'DESIGN' ? '编写设计' : '评审设计' }}</el-tag>
-          <span class="rn">{{ r.code }} {{ r.name }}</span>
+          <span class="rn">{{ codeLabel(r.code, 'REQUIREMENT') }} {{ r.name }}</span>
           <span class="muted" :class="{ late: r.design_due && dayjs(r.design_due).isBefore(dayjs()) }">设计截止 {{ full(r.design_due) }}</span>
         </div>
       </section>
@@ -96,7 +96,14 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
         <div class="days">
           <div v-for="d in days" :key="d.valueOf()" class="dc" :class="{ we: d.day() === 0 || d.day() === 6, today: d.isSame(dayjs(), 'day') }">
             <div class="dh">{{ d.isSame(dayjs(), 'day') ? '今天' : d.format('M/D') }}<small>{{ '日一二三四五六'[d.day()] }}</small></div>
-            <div v-for="(it, i) in onDay(d)" :key="i" class="di" :class="it.kind" :title="it.text" @click="it.t ? open(it.t) : router.push('/projects/' + p + '/requirements/' + it.r.id)">{{ it.text }}</div>
+            <div v-for="(it, i) in onDay(d)" :key="i"
+                 class="di" :class="it.kind" :title="it.text"
+                 @click="it.t ? open(it.t) : router.push('/projects/' + p + '/requirements/' + it.r.id)">
+              <i v-if="it.kind === 'due'" class="di-dot" :style="{ background: STATUS[it.t?.status]?.color }" />
+              <i v-else-if="it.kind === 'node'" class="di-diamond" />
+              <i v-else class="di-req" />
+              <span>{{ it.text }}</span>
+            </div>
           </div>
         </div>
       </section>
@@ -106,7 +113,7 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
       <article v-for="t in shown" :key="t.id" class="tc" :class="{ returned: t.returned }" @click="open(t)">
         <div class="tc-main">
           <div class="tc-top">
-            <span class="code">{{ t.code }}</span>
+            <span class="code">{{ codeLabel(t.code, 'TASK') }}</span>
             <span v-if="role(t)" class="role">{{ role(t) }}</span>
             <el-tag v-if="t.returned" size="small" type="danger" effect="dark">测试打回 · 第 {{ t.test_round }} 轮</el-tag>
             <el-tag v-for="f in flags(t)" :key="f.text" size="small" :type="f.type" effect="plain">{{ f.text }}</el-tag>
@@ -130,7 +137,7 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
         <h3 class="list-title">等待他人 <span class="muted">{{ waiting.length }} 项，已确认完成</span></h3>
         <article v-for="t in waiting" :key="t.id" class="tc slim" @click="open(t)">
           <div class="tc-main">
-            <span class="code">{{ t.code }}</span> {{ t.name }}
+            <span class="code">{{ codeLabel(t.code, 'TASK') }}</span> {{ t.name }}
             <span class="muted"> · {{ STATUS[t.status]?.name }}{{ t.tester_name && t.status !== 'WAIT_ARCHIVE' ? '，测试人 ' + t.tester_name : '' }}</span>
           </div>
         </article>
@@ -171,14 +178,17 @@ h3 { font-size: 15px; margin: 0 0 12px; }
 .reqs .rq:hover { background: var(--el-fill-color-light); }
 .rn { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
 .days { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px; overflow-x: auto; }
-.dc { min-width: 70px; background: var(--el-fill-color-lighter); border-radius: 6px; padding: 5px; min-height: 70px; }
-.dc.we { opacity: 0.7; }
+.dc { min-width: 60px; background: var(--el-fill-color-lighter); border-radius: 6px; padding: 5px; min-height: 60px; }
+.dc.we { opacity: 0.6; }
 .dc.today { background: var(--el-color-primary-light-9); outline: 1px solid var(--el-color-primary-light-5); }
-.dh { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
-.dh small { font-weight: normal; margin-left: 3px; color: var(--el-text-color-secondary); }
-.di { font-size: 11px; padding: 2px 4px; border-radius: 3px; margin-bottom: 3px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; background: var(--el-bg-color); border-left: 2px solid var(--el-color-danger); }
-.di.node { border-left-color: var(--el-color-primary); }
-.di.req { border-left-color: var(--el-color-warning); }
+.dh { font-size: 12px; font-weight: 600; margin-bottom: 4px; white-space: nowrap; }
+.dh small { font-weight: normal; margin-left: 2px; color: var(--el-text-color-secondary); }
+.di { display: flex; align-items: center; gap: 4px; font-size: 11px; padding: 2px 4px; border-radius: 3px; margin-bottom: 3px; cursor: pointer; background: var(--el-bg-color); overflow: hidden; }
+.di:hover { background: var(--el-fill-color); }
+.di span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; min-width: 0; }
+.di-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; }
+.di-diamond { flex: none; width: 6px; height: 6px; transform: rotate(45deg); border: 1.5px solid var(--el-color-primary); background: var(--el-bg-color); }
+.di-req { flex: none; width: 6px; height: 6px; border-radius: 1px; background: var(--el-color-warning); }
 .tc { display: flex; gap: 16px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; padding: 14px 16px; margin-bottom: 10px; background: var(--el-bg-color); cursor: pointer; transition: box-shadow 0.15s; }
 .tc:hover { box-shadow: 0 2px 12px #0001; }
 .tc.returned { border-left: 4px solid var(--el-color-danger); }
