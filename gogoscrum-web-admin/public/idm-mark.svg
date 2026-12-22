@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 623 325" width="623" height="325" role="img" aria-label="IDM">
+  <g id="idm-mark" transform="translate(18 18) scale(1.284)">
+    <rect id="i-dot" x="0" y="0" width="54" height="52" fill="#C5A051"/>
+    <g fill="#7D126C">
+      <path id="i-stem" d="M0 67H54V225H0Z"/>
+      <path id="d-letter" d="M70 0H196C232.451 0 262 29.549 262 66V160C262 195.899 232.451 225 196 225H70V67H120V178H182C198.016 178 211 165.016 211 149V81C211 64.984 198.016 52 182 52H70Z"/>
+      <path id="m-letter" d="M277 62L316 101L417 0H457V225H403V90L316 168L277 129Z"/>
+    </g>
+  </g>
+</svg>

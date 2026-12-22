@@ -56,7 +56,8 @@ public class WebSocketServer {
         for(Session s:sessions){
             if(!s.isOpen() || !(s.getUserPrincipal() instanceof Authentication a) || !(a.getPrincipal() instanceof User u))continue;
             if(u.getId()==actor)continue;
-            s.getAsyncRemote().sendText("{\"eventType\":\"DELIVERY\",\"kind\":\""+type+"\",\"id\":\""+id+"\"}");
+            // Serialize delivery and board notifications on the same session after commit.
+            sendMsg(s, "{\"eventType\":\"DELIVERY\",\"kind\":\""+type+"\",\"id\":\""+id+"\"}");
         }
     }
     public static void disconnect(long userId){
@@ -86,7 +87,7 @@ public class WebSocketServer {
         }
     }
 
-    private User getUserFromSession(Session session) {
+    private static User getUserFromSession(Session session) {
         Principal userPrincipal = session.getUserPrincipal();
         if(userPrincipal != null) {
             return (User) ((Authentication) userPrincipal).getPrincipal();
@@ -284,7 +285,7 @@ public class WebSocketServer {
         }
     }
 
-    public void sendMsg(Session session, String message) {
+    private static void sendMsg(Session session, String message) {
         try {
             synchronized (session) {
                 if (session.isOpen()) session.getBasicRemote().sendText(message);
@@ -293,8 +294,9 @@ public class WebSocketServer {
             if (log.isTraceEnabled()) {
                 log.trace("Websocket msg sent to session {} for user: {}", session.getId(), getUserFromSession(session));
             }
-        } catch (IOException e) {
-            log.error("Failed to send websocket message:", e);
+        } catch (IOException | IllegalStateException e) {
+            // A disconnect between isOpen() and sendText() must not fail an already committed request.
+            log.warn("Failed to notify websocket session {}", session.getId(), e);
         }
     }
 

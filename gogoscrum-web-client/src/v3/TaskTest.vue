@@ -11,7 +11,8 @@ const round = computed(() => props.task.current_round)
 const entries = reactive({})
 const saving = ref(false)
 watch(
-  () => [props.task.id, props.task.revision],
+  // 同版本的实时刷新会替换整个 task 对象，保留测试人正在填写的结果。
+  [() => props.task.id, () => props.task.revision, () => round.value?.round_no],
   () => {
     for (const k of Object.keys(entries)) delete entries[k]
     const r = round.value

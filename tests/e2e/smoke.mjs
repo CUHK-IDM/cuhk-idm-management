@@ -1,6 +1,19 @@
 // V3 页面冒烟：首页按角色跳转、导航、看板五列、任务抽屉、各页面可打开、手机宽度、管理后台。
 import { browser, session, base, api, seedTask, drawer, consoleUrl, restrict } from './browser.mjs'
 import assert from 'node:assert/strict'
+async function checkBrand(page) {
+  const logo = page.locator('.layout-header img.idm-logo')
+  await logo.waitFor()
+  assert(await logo.evaluate(async (img) => {
+    await img.decode()
+    return img.currentSrc.endsWith('/idm-lab.svg') && img.naturalWidth > 0 &&
+      Math.abs(img.clientWidth / img.clientHeight - img.naturalWidth / img.naturalHeight) < 0.05
+  }), '实验室标志应能加载，并保持原始比例')
+  const icon = await page.locator('link[rel=icon]').getAttribute('href')
+  assert.match(icon, /idm-mark\.svg$/)
+  assert.match((await page.request.get(new URL(icon, page.url()).href)).headers()['content-type'], /image\/svg/)
+}
+
 try {
   const pm = await api(0)
   await restrict(pm, true)
@@ -11,6 +24,7 @@ try {
   await a.waitForURL(/\/overview/)
   await a.getByText('迭代进度').first().waitFor()
   await a.locator('.gantt').waitFor()
+  await checkBrand(a)
   assert(await a.locator('.gantt').getByText('浏览器冒烟任务').count(), '甘特图显示任务')
   await a.screenshot({ path: '.local/overview.png', fullPage: true })
   const menu = (await a.locator('.left-menu .el-menu-item').allInnerTexts()).map((x) => x.trim())
@@ -85,6 +99,7 @@ try {
 
   const b = await session(0, true)
   await b.goto(consoleUrl + '/users')
+  await checkBrand(b)
   await b.getByText('批量导入').first().click()
   await b.getByText('下载模板').waitFor()
   await b.getByText('产品经理、开发、测试或访客').first().waitFor()

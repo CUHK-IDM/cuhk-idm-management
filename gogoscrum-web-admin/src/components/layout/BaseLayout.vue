@@ -2,9 +2,8 @@
   <el-container class="base-layout-container">
     <el-header class="layout-header">
       <div class="logo-container">
-        <router-link :to="{ name: 'Homepage' }">
-          <img v-show="darkMode" src="/src/assets/images/logo-white.png" class="logo" />
-          <img v-show="!darkMode" src="/src/assets/images/logo-black.png" class="logo" />
+        <router-link v-if="$route.name !== 'Login'" :to="{ name: 'Homepage' }">
+          <img src="/idm-lab.svg" class="logo idm-logo" alt="IDM · Intelligent Decision-Making Laboratory" />
         </router-link>
         <span>管理后台</span>
       </div>
@@ -40,6 +39,7 @@
     </el-main>
     <el-footer v-if="!currentUser" class="footer">
       <div class="copy-right-row">
+        <img src="@/assets/images/logo-black.png" class="upstream-logo" alt="GoGoScrum" />
         <span>{{ $t('baseLayout.footer.company') }}</span>
       </div>
     </el-footer>
@@ -103,7 +103,8 @@ export default {
   height: 100vh;
 
   .layout-header {
-    height: 48px;
+    height: auto;
+    min-height: 48px;
     padding: 3px 12px;
     display: flex;
     align-items: center;
@@ -113,12 +114,15 @@ export default {
 
     .logo-container {
       display: flex;
+      align-items: center;
       font-size: 16px;
       font-weight: bold;
       line-height: 1;
 
       .logo {
-        height: 24px;
+        display: block;
+        height: 34px;
+        width: auto;
         margin-right: 10px;
       }
     }
@@ -172,8 +176,16 @@ export default {
     margin: 10px 0;
     height: unset;
 
+    .upstream-logo {
+      width: auto;
+      height: 14px;
+      margin: 0 10px;
+    }
+
     .copy-right-row {
       display: flex;
+      flex-wrap: wrap;
+      row-gap: 6px;
       align-items: center;
       justify-content: center;
     }
