@@ -29,7 +29,7 @@
 | PUT /repositories/{id}/feed | 同上，提交 branch、polling。编辑带 revision，成功后仅此次返回 secret |
 | DELETE /repositories/{id}/feed?revision=… | 同上，停止采集，作废原密钥 |
 | POST /repositories/{id}/backfill | 同上，按已保存分支将最近 20 条去重入队 |
-| GET /captures | 本人提交。unbound=true 同时返回有仓库读取权限的 UNKNOWN。requests 为本人申请，项目经理和管理员可查本项目全部申请。manage=true 仅项目经理、管理员及有小组范围的组长使用，仓库内容另行鉴权 |
+| GET /captures | 本人提交。unbound=true 同时返回有仓库读取权限的 UNKNOWN。requests 为本人申请，项目经理和管理员可查本项目全部申请。manage=true 仅项目经理、管理员及有小组范围的组长使用，仓库内容另行鉴权。项目经理和管理员在 unbound=true 或 manage=true 时可获取 projectUnlinkedCount（可读的 UNKNOWN 与 PENDING 提交总数），其他情况返回 0 |
 | POST /captures/{id}/claim | 正式成员申请绑定该未认领提交的作者。服务端读取 GitHub 作者 ID。经理或管理员 PUT /identities/{user} 提交 login、requestId 后核验账号并重试匹配 |
 | DELETE /requests/{id} | 本人撤回或管理者驳回 |
 | POST /captures/{id} | 传 revision 和 action。LINK 需 taskId，更正需 reason。IGNORE、RESTORE 仅允许作者操作本人待处理记录 |

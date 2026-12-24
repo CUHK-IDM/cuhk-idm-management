@@ -82,7 +82,7 @@ async function load() {
   }
 }
 watch(manage, () => {
-  data.value = { items: [], tasks: [] }
+  data.value = { items: [], tasks: [], projectUnlinkedCount: data.value.projectUnlinkedCount }
   filter.value = 'ALL'
   selected.value = null
   load()
@@ -132,7 +132,15 @@ async function update(row, action) {
     <div class="delivery-tools">
       <el-radio-group v-if="canManage" v-model="manage">
         <el-radio-button :value="false">我的提交和未认领账号</el-radio-button>
-        <el-radio-button :value="true">{{ me.can.manageSettings ? '项目提交' : '本组已关联' }}</el-radio-button>
+        <el-radio-button :value="true" class="project-captures">
+          <span>{{ me.can.manageSettings ? '项目提交' : '本组已关联' }}</span>
+          <sup
+            v-if="me.can.manageSettings && data.projectUnlinkedCount > 0"
+            class="unlinked-count"
+            :title="`${data.projectUnlinkedCount} 条提交未关联账号或任务`"
+            :aria-label="`${data.projectUnlinkedCount} 条提交未关联账号或任务`"
+          >{{ data.projectUnlinkedCount }}</sup>
+        </el-radio-button>
       </el-radio-group>
       <el-select v-model="filter" aria-label="关联状态">
         <el-option label="全部状态" value="ALL" />
@@ -260,6 +268,26 @@ async function update(row, action) {
 .delivery-tools {
   justify-content: flex-start;
   margin-bottom: 18px;
+}
+.project-captures :deep(.el-radio-button__inner) {
+  position: relative;
+  overflow: visible;
+}
+.unlinked-count {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  right: 0;
+  transform: translate(35%, -50%);
+  box-sizing: border-box;
+  min-width: 19px;
+  padding: 0 5px;
+  border: 1px solid var(--el-bg-color);
+  border-radius: 12px;
+  background: var(--el-color-danger);
+  color: #fff;
+  font: 600 12px/17px Arial, sans-serif;
+  text-align: center;
 }
 .delivery-tools .el-input {
   flex: 1 1 230px;

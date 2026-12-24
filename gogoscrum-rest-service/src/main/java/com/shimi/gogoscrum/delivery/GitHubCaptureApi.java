@@ -159,7 +159,12 @@ public class GitHubCaptureApi {
   public Map<String,Object> inbox(@PathVariable long p,@RequestParam(defaultValue="false") boolean manage,
       @RequestParam(defaultValue="false") boolean unbound) {
     var w=a.readOutputs(p);
-    if(manage) allow(a.managesMembers(w)||w.has("LEAD"));
+    boolean manager=a.managesMembers(w);
+    if(manage) allow(manager||w.has("LEAD"));
+    // Include pending project rows for the manager's badge, never in another author's personal list.
+    boolean projectCount=manager && (manage || unbound);
+    String scope=manage ? "" : projectCount ? " AND (q.author_id=? OR q.state IN ('UNKNOWN','PENDING'))"
+        : unbound ? " AND (q.author_id=? OR (q.state='UNKNOWN' AND q.author_id IS NULL))" : " AND q.author_id=?";
     var rows=d.db.queryForList("""
         SELECT q.id,q.sha,q.source,q.issue_id,q.author_id,q.state,q.reason,q.revision,q.created_at,
           q.binding_id,q.branch,b.repo,b.project_id,b.repository_id,b.installation_id,b.is_private,
@@ -172,9 +177,10 @@ public class GitHubCaptureApi {
         LEFT JOIN issue i ON i.id=q.issue_id AND i.project_id=p.id
         LEFT JOIN user u ON u.id=q.author_id
         WHERE b.project_id=?
-        """+(manage?"":unbound?" AND (q.author_id=? OR (q.state='UNKNOWN' AND q.author_id IS NULL))":" AND q.author_id=?")+" ORDER BY q.id DESC",
+        """+scope+" ORDER BY q.id DESC",
         manage ? new Object[]{p} : new Object[]{p,w.user()});
     var permissions=new HashMap<Long,Boolean>();
+    int unlinked=0;
     List<Map<String,Object>> list=new ArrayList<>();
     for(var row:rows) {
       if(manage && !a.managesMembers(w) && (row.get("team_id")==null || !w.leadTeams().contains(num(row.get("team_id"))))) continue;
@@ -183,6 +189,9 @@ public class GitHubCaptureApi {
         try { github.authorize(repo,w.user()); return true; }
         catch(Failure e) { return false; }
       });
+      if(projectCount && readable && ("UNKNOWN".equals(row.get("state")) || "PENDING".equals(row.get("state")))) unlinked++;
+      if(!manage && !Access.is(row.get("author_id"),w.user())
+          && !(unbound && row.get("author_id")==null && "UNKNOWN".equals(row.get("state")))) continue;
       if(!readable) {
         if(!manage && row.get("author_id")==null) continue;
         list.add(Map.of("id",row.get("id").toString(),"state","RESTRICTED","reason",
@@ -207,7 +216,8 @@ public class GitHubCaptureApi {
         SELECT r.id,r.login,r.user_id,u.nickname,r.created_at FROM github_identity_request r
         JOIN user u ON u.id=r.user_id WHERE r.project_id=? AND (r.user_id=? OR ?) ORDER BY r.id DESC
         """,p,w.user(),a.managesMembers(current)));
-    return Map.of("unavailable",permissions.containsValue(false),"requests",requests,"items",list,"tasks",Access.out(tasks),"bound",d.any(
+    return Map.of("projectUnlinkedCount",unlinked,"unavailable",permissions.containsValue(false),
+        "requests",requests,"items",list,"tasks",Access.out(tasks),"bound",d.any(
         "SELECT 1 FROM github_identity WHERE project_id=? AND user_id=?",p,w.user()));
   }
 
