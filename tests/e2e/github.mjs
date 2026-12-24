@@ -6,7 +6,7 @@ try {
   const pm = await api(0),
     dev = await api(1)
   await restrict(pm, true)
-  const repo = 'xiafanzeng/frontmind-cuhk-management'
+  const repo = 'cuhk-idm/cuhk-idm-management'
   const sha = 'babe546e463a0d11e5bf43e088224974b68ec72d'
   const path = root + '/github/repositories'
   const t = await seedTask(pm, 'GitHub 关联验证', 1)

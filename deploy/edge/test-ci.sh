@@ -34,6 +34,11 @@ if ! kill -0 "$pid" || ! curl -fsS --max-time 5 "$DELIVERY_HOST/health" >/dev/nu
   tail -40 server.log
   exit 1
 fi
-for test in fixtures/seed integration/flow integration/team integration/permissions integration/release; do
+# The original main snapshot predates the V3 permissions and release suites.
+tests=(fixtures/seed integration/flow integration/team)
+if [[ -d "$root/gogoscrum-web-client/src/v3" || -f "$root/tests/integration/permissions.mjs" || -f "$root/tests/integration/release.mjs" ]]; then
+  tests+=(integration/permissions integration/release)
+fi
+for test in "${tests[@]}"; do
   node "$root/tests/$test.mjs"
 done

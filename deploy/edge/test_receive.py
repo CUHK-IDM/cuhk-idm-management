@@ -48,6 +48,17 @@ class ReleaseTest(unittest.TestCase):
              patch.object(receive, "compose", return_value="f" * 64):
             receive.deploy(self.api, self.site, self.stream())
 
+    def test_check_only(self):
+        previous = (self.api / ".env").read_bytes()
+        with patch.object(receive, "verify_site") as verify, \
+             patch.object(receive.subprocess, "check_output", return_value=json.dumps(self.mounts)), \
+             patch.object(receive, "compose", return_value="f" * 64) as compose:
+            receive.deploy(self.api, self.site, BytesIO(b"CHECK\n"))
+        verify.assert_called_once_with(self.site / "current")
+        self.assertEqual([call.args[1] for call in compose.call_args_list], ["ps", "config"])
+        self.assertEqual((self.api / ".env").read_bytes(), previous)
+        self.assertEqual(os.readlink(self.site / "current"), "releases/old")
+
     def test_real_package(self):
         self.publish()
         self.assertEqual(os.readlink(self.site / "current"), f"releases/{self.sha}")

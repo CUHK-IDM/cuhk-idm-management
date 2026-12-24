@@ -1,16 +1,23 @@
 name: Management production
+run-name: 'Management · ${{ inputs.operation }} · ${{ github.ref_name }}'
 
 on:
   workflow_dispatch:
     inputs:
-      revision:
-        description: '已核对的 main 完整提交号（40 位）'
+      operation:
+        description: 'check 只检查当前线上版本和健康状态，release 才会更新生产'
+        type: choice
+        options: [check, release]
+        default: check
         required: true
+      revision:
+        description: '仅 release 填写已核对的 main 完整提交号（40 位）'
+        required: false
         type: string
       ready:
         description: '已完成并核实备份，数据库变更允许退回上一版应用'
         type: boolean
-        required: true
+        required: false
         default: false
 
 permissions:
@@ -32,13 +39,17 @@ jobs:
         name: Verify opt-in, revision and successful push build
         env:
           GH_TOKEN: ${{ github.token }}
+          OPERATION: ${{ inputs.operation }}
           ENABLED: ${{ vars.MANAGEMENT_PRODUCTION_ENABLED }}
           REVISION: ${{ inputs.revision }}
           READY: ${{ inputs.ready }}
         run: |
           set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo '请选择 main 分支'; exit 1; }
+          if [[ "$OPERATION" == check ]]; then exit 0; fi
+          [[ "$OPERATION" == release ]]
           [[ "$ENABLED" == true ]] || { echo '生产发布尚未启用'; exit 1; }
-          [[ "$READY" == true && "$GITHUB_REF" == refs/heads/main && "$REVISION" == "$GITHUB_SHA" ]]
+          [[ "$READY" == true && "$REVISION" == "$GITHUB_SHA" ]] || { echo '请核实备份、迁移兼容性和 main 提交号'; exit 1; }
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/management-ci.yml/runs?branch=main&event=push&status=success&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].id')
           [[ "$run" =~ ^[0-9]+$ ]] || { echo '没有该版本成功的 main 推送构建'; exit 1; }
           echo "run=$run" >> "$GITHUB_OUTPUT"
@@ -52,6 +63,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Download only the approved CI artifact
+        if: inputs.operation == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ needs.authorize.outputs.run }}
@@ -62,8 +74,10 @@ jobs:
           sha256sum -c artifacts.sha256
           test "$(tar -xOzf artifacts.tgz REVISION)" = "$GITHUB_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$GITHUB_SHA"
-      - name: Send to the restricted release receiver
+      - name: Verify the live site and run the approved operation
         env:
+          GH_TOKEN: ${{ github.token }}
+          OPERATION: ${{ inputs.operation }}
           DEPLOY_KEY: ${{ secrets.MANAGEMENT_DEPLOY_KEY }}
           KNOWN_HOSTS: ${{ secrets.MANAGEMENT_KNOWN_HOSTS }}
         run: |
@@ -75,8 +89,18 @@ jobs:
           printf '%s\n' "${DEPLOY_KEY:?}" > "$key"
           printf '%s\n' "${KNOWN_HOSTS:?}" > "$hosts"
           unset DEPLOY_KEY KNOWN_HOSTS
-          read -r digest _ < artifacts.sha256
-          { printf '%s %s\n' "$GITHUB_SHA" "$digest"; cat artifacts.tgz; } |
+          receiver() {
             ssh -T -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
               -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" \
               management-deploy@management.cuhkidm.com receive
+          }
+          result=$(printf 'CHECK\n' | receiver)
+          [[ "$result" =~ ^READY\ ([0-9a-f]{40})$ ]] || { echo '线上预检未通过'; exit 1; }
+          live=${BASH_REMATCH[1]}
+          echo "线上页面及 API 检查通过，当前版本 $live"
+          if [[ "$OPERATION" == check ]]; then exit 0; fi
+          [[ "$OPERATION" == release ]]
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$live...$GITHUB_SHA" --jq '.status')
+          [[ "$status" == ahead ]] || { echo '目标版本必须包含并领先于线上提交，已停止发布'; exit 1; }
+          read -r digest _ < artifacts.sha256
+          { printf '%s %s\n' "$GITHUB_SHA" "$digest"; cat artifacts.tgz; } | receiver

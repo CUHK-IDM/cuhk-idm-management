@@ -22,8 +22,8 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def unpack(stream, directory):
-    header = re.fullmatch(rb"([0-9a-f]{40}) ([0-9a-f]{64})\n", stream.readline(108))
+def unpack(stream, directory, first_line=None):
+    header = re.fullmatch(rb"([0-9a-f]{40}) ([0-9a-f]{64})\n", stream.readline(108) if first_line is None else first_line)
     require(header, "Invalid release header")
     revision, expected = (value.decode() for value in header.groups())
     digest = hashlib.sha256()
@@ -99,7 +99,16 @@ def restart(runtime, settings):
     healthy()
 
 
+def verify_site(web):
+    for url, name in (("/login", "index.html"), ("/admin/", "admin/index.html")):
+        require(fetch(url) == (web / name).read_bytes(), "Unexpected static version")
+    require(fetch("/api/health").strip() == b"true", "Public API failed")
+
+
 def deploy(runtime, site, stream):
+    first_line = stream.readline(108)
+    require(first_line == b"CHECK\n" or re.fullmatch(rb"[0-9a-f]{40} [0-9a-f]{64}\n", first_line),
+            "Expected a check or release header")
     current = site / "current"
     require(current.is_symlink() and current.is_dir(), "Missing active static site")
     old_link = os.readlink(current)
@@ -118,9 +127,15 @@ def deploy(runtime, site, stream):
         ["docker", "inspect", "--format", "{{json .Mounts}}", active], timeout=15))
     require(any(m["Destination"] == "/srv/app.jar" and m["Source"] == str(old_jar)
                 and not m["RW"] for m in mounts), "API runtime differs from template")
+    require(current.resolve() == (site / "releases" / old).resolve(), "Frontend and API revisions differ")
+    if first_line == b"CHECK\n":
+        compose(runtime, "config", "--quiet")
+        verify_site(current)
+        print(f"READY {old}")
+        return
     with tempfile.TemporaryDirectory(dir=runtime) as tmp:
         stage = Path(tmp)
-        revision = unpack(stream, stage)
+        revision = unpack(stream, stage, first_line)
         api = runtime / "releases" / revision
         web = site / "releases" / revision
         require(not api.exists() and not web.exists(), "Release already exists")
@@ -137,9 +152,7 @@ def deploy(runtime, site, stream):
     try:
         restart(runtime, re.sub(pattern, b"RELEASE=" + revision.encode(), previous))
         switch(site, f"releases/{revision}")
-        for url, name in (("/login", "index.html"), ("/admin/", "admin/index.html")):
-            require(fetch(url) == (web / name).read_bytes(), "Unexpected static version")
-        require(fetch("/api/health").strip() == b"true", "Public API failed")
+        verify_site(web)
     except BaseException:
         print("Release failed, restoring previous static site and API", file=sys.stderr)
         try:
@@ -152,6 +165,7 @@ def deploy(runtime, site, stream):
 
 if __name__ == "__main__":
     os.umask(0o077)
+    os.chdir("/")
     os.environ.clear()
     os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
     settings = json.loads(Path("/etc/management-release.json").read_text())
