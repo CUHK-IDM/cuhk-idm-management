@@ -4,14 +4,47 @@ import { ref, reactive, computed, getCurrentInstance } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import Page from '@/delivery/Layout.vue'
+import { githubAccountError } from './githubAccount'
 import { api, useMe, loadMe, loadPeople, useLive, ROLE } from './core'
 const route = useRoute()
 const p = route.params.projectId
 const me = useMe()
 const bus = getCurrentInstance().proxy.$bus
 const data = ref({ actions: {}, teams: [], members: [] })
+const identities=ref({}), githubMember=ref(null), githubLogin=ref(''), savingIdentity=ref(false)
+const identityError=ref('')
+const inputError=computed(()=>githubAccountError(githubLogin.value))
+function openIdentity(member) {
+  identityError.value=''
+  githubMember.value=member
+  githubLogin.value=identities.value[member.user_id]?.login || ''
+}
+async function saveIdentity(remove=false) {
+  if(savingIdentity.value || !githubMember.value) return
+  if(!remove && inputError.value) {
+    identityError.value=inputError.value
+    ElMessage.warning(identityError.value)
+    return
+  }
+  const member=githubMember.value
+  const current=identities.value[member.user_id]
+  const endpoint='/projects/'+p+'/github/identities/'+member.user_id
+  savingIdentity.value=true
+  try {
+    if(remove) await api.del(endpoint,{previousId:current.github_id})
+    else await api.put(endpoint,{login:githubLogin.value.trim(),previousId:current?.github_id})
+  } catch(error) {
+    // HTTP 拦截器已弹出服务端提示。保留对话框和具体原因，方便直接修正。
+    identityError.value=error?.data?.message || '无法连接服务，请检查网络后重试'
+    return
+  } finally { savingIdentity.value=false }
+  githubMember.value=null
+  ElMessage.success(remove?'已解除 '+member.nickname+' 的 GitHub 绑定':member.nickname+' 的 GitHub 账号已核验并绑定')
+  await load()
+}
 async function load() {
   data.value = await api.get('/projects/' + p + '/teams')
+  identities.value=data.value.actions.canConfigure ? Object.fromEntries((await api.get('/projects/'+p+'/github/identities')).map(x=>[x.user_id,x])) : {}
 }
 load()
 useLive(load)
@@ -160,11 +193,35 @@ const ROLE_TAG = { PM: 'danger', PRODUCT: 'warning', LEAD: 'success', DEV: 'prim
       <div v-if="!data.teams.length" class="delivery-muted">还没有小组。小组不是必需的，人数较多时可按方向分组。</div>
     </div>
 
+    <el-dialog :model-value="!!githubMember" :close-on-click-modal="!savingIdentity" :close-on-press-escape="!savingIdentity" :show-close="!savingIdentity" @close="githubMember=null" title="绑定 GitHub 账号" width="min(470px,94vw)" append-to-body>
+      <template v-if="githubMember">
+        <p>请确认账号属于 {{githubMember.nickname}}。绑定后，按 GitHub 作者 ID 识别此成员的提交，不授予私库访问权。</p>
+        <el-input v-model="githubLogin" :disabled="savingIdentity" clearable placeholder="用户名或 https://github.com/用户名" @input="identityError=''" @keyup.enter="saveIdentity()"/>
+        <el-alert v-if="identityError || (githubLogin && inputError)" type="error" :closable="false" show-icon
+          :title="identityError || inputError" style="margin-top:10px"/>
+        <p v-else class="delivery-muted">支持用户名、@用户名或 GitHub 个人主页。保存时会核验账号是否存在。</p>
+        <p v-if="identities[githubMember.user_id]">当前账号 @{{identities[githubMember.user_id].login}} · ID {{identities[githubMember.user_id].github_id}}</p>
+      </template>
+      <template #footer>
+        <el-popconfirm v-if="githubMember && identities[githubMember.user_id]" title="确认解绑？已登记的成果归属不变。" @confirm="saveIdentity(true)">
+          <template #reference><el-button type="danger" text :disabled="savingIdentity">解除绑定</el-button></template>
+        </el-popconfirm>
+        <el-button :disabled="savingIdentity" @click="githubMember=null">取消</el-button>
+        <el-button type="primary" :loading="savingIdentity" :disabled="!githubLogin.trim()" @click="saveIdentity()">确认归属并绑定</el-button>
+      </template>
+    </el-dialog>
     <el-table :data="data.members">
       <el-table-column label="成员" min-width="150">
         <template #default="{ row }">
           {{ row.nickname }}<el-tag v-if="row.role === 'OWNER'" size="small" effect="plain" style="margin-left: 6px">项目所有者</el-tag>
           <div class="delivery-muted">{{ row.username }}{{ row.enabled ? '' : ' · 已停用' }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="act.canConfigure" label="GitHub 账号" min-width="160">
+        <template #default="{ row }">
+          <el-link v-if="identities[row.user_id] || (row.enabled && !split(row.roles).includes('GUEST'))" type="primary" @click="openIdentity(row)">
+            {{identities[row.user_id]?'@'+identities[row.user_id].login:'绑定 GitHub'}}
+          </el-link><span v-else>—</span>
         </template>
       </el-table-column>
       <el-table-column label="角色" min-width="200">

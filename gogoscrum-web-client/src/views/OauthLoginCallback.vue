@@ -37,6 +37,7 @@ import { userApi } from '@/api/user.js'
 import { ElLoading as Loading, ElMessageBox, vLoading } from 'element-plus'
 import { ElMessage } from 'element-plus'
 import utils from '@/utils/util.js'
+import { resetProjectSession } from '@/v3/core'
 
 export default {
   name: 'OauthLoginCallback',
@@ -106,6 +107,7 @@ export default {
           this.user = res.data
 
           if (this.user?.id) {
+            resetProjectSession()
             utils.afterLogin(this.user)
           } else {
             this.askToBind()
@@ -168,6 +170,7 @@ export default {
             message: isBinding ? this.$t('loginRedirect.bindSuccess') : this.$t('loginRedirect.createSuccess'),
             center: true
           })
+          resetProjectSession()
           utils.afterLogin(this.user)
         })
         .finally(() => {

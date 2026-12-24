@@ -28,8 +28,10 @@ public class TaskApi {
   final Access a;
   final TaskFlow f;
   final Notifier n;
+  final TaskOutputs outputs;
 
-  public TaskApi(Delivery d, Access a, TaskFlow f, Notifier n) {
+  public TaskApi(Delivery d, Access a, TaskFlow f, Notifier n, TaskOutputs outputs) {
+    this.outputs = outputs;
     this.d = d;
     this.a = a;
     this.f = f;
@@ -354,6 +356,12 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
     return d.db.queryForList(ROW + " WHERE " + where, args).stream().map(r -> decorate(r, s)).toList();
   }
 
+  @GetMapping("/projects/{p}/outputs")
+  public List<Map<String,Object>> outputs(@PathVariable long p) {
+    a.readOutputs(p);
+    return outputs.rows(p,null);
+  }
+
   @GetMapping("/tasks/{id}")
   public Map<String, Object> detail(@PathVariable long id) {
     var c = ctx(id, false);
@@ -383,6 +391,7 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
                     + " FROM issue_blocker b LEFT JOIN user hu ON hu.id=b.helper_id LEFT JOIN user au ON au.id=b.actor"
                     + " WHERE b.issue_id=? AND b.closed_at IS NULL ORDER BY b.id",
                 id)));
+    m.put("outputs", outputs.rows(c.p(), id));
     m.put("current_round", currentRound(id, num(t.get("test_round"))));
     m.put("actions", actions(c));
     return m;
@@ -399,7 +408,13 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
 
   Map<String, Object> round(Map<String, Object> x) {
     var m = new LinkedHashMap<>(Access.out(x));
-    m.put("links", parse(x.get("links")));
+    long project = num(x.get("project_id"));
+    Object links = parse(x.get("links"));
+    m.put("links", links instanceof List<?> list
+        ? list.stream().filter(link -> outputs.visibility.visible(project,link)).toList() : List.of());
+    m.put("outputs", outputs.visibility.filter(project, Access.out(d.db.queryForList(
+        "SELECT o.id,o.url,o.title,o.kind,o.author_id,u.nickname author_name FROM round_output ro"
+        + " JOIN task_output o ON o.id=ro.output_id LEFT JOIN user u ON u.id=o.author_id WHERE ro.round_id=? AND o.project_id=? AND o.issue_id=? ORDER BY o.id", x.get("id"),project,x.get("issue_id")))));
     m.put("case_snapshot", parse(x.get("case_snapshot")));
     m.put("files", f.fileRows("issue_round_file", "round_id", x.get("id")));
     var results = new ArrayList<Map<String, Object>>();
@@ -612,7 +627,7 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
     require(!d.any("SELECT 1 FROM issue_blocker WHERE issue_id=? AND closed_at IS NULL", id), "请先解除阻塞");
   }
 
-  public record Progress(String kind, String content, Long milestoneId, List<Long> fileIds) {}
+  public record Progress(String kind, String content, Long milestoneId, List<Long> fileIds, List<TaskOutputs.Input> outputs) {}
 
   @PostMapping("/tasks/{id}/progress")
   public Map<String, Object> progress(@PathVariable long id, @RequestBody Progress in) {
@@ -637,6 +652,8 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
     d.db.update(
         "INSERT INTO issue_progress(id,project_id,issue_id,author_id,kind,content,milestone_id) VALUES(?,?,?,?,?,?,?)",
         pid, c.p(), id, d.uid(), kind, content, in.milestoneId());
+    if (progress) outputs.progress(c.p(),id,pid,in.outputs());
+    else require(in.outputs() == null || in.outputs().isEmpty(), "评论不能登记成果");
     for (Long file : files) d.db.update("INSERT INTO issue_progress_file(progress_id,file_id) VALUES(?,?)", pid, file);
     if (in.milestoneId() != null)
       d.db.update("UPDATE issue_milestone SET done_at=NOW(),done_by=?,progress_id=? WHERE id=?", d.uid(), pid, in.milestoneId());
@@ -656,9 +673,12 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
     long id = num(x.get("issue_id"));
     var c = ctx(id, true);
     allow(Access.is(x.get("author_id"), d.uid()));
+    require(!"GITHUB".equals(x.get("kind")), "请从 GitHub 提交中更正关联");
     require(x.get("withdrawn_at") == null, "该记录已撤回");
     LocalDateTime at = time(x.get("created_at"));
     require(at != null && Duration.between(at, LocalDateTime.now()).toMinutes() < 10, "提交超过 10 分钟，不能撤回");
+    require(!d.any("SELECT 1 FROM task_output o JOIN round_output r ON r.output_id=o.id WHERE o.progress_id=?",pid),
+        "成果已用于提测，不能撤回该进展");
     d.db.update("UPDATE issue_progress SET withdrawn_at=NOW() WHERE id=?", pid);
     d.db.update("UPDATE issue_milestone SET done_at=NULL,done_by=NULL,progress_id=NULL WHERE progress_id=?", pid);
     if ("PROGRESS".equals(x.get("kind")))
@@ -741,8 +761,43 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
     return list;
   }
 
+  private boolean editsCases(Access.Who w,Map<String,Object> task) {
+    return w.formal() && (a.editsTask(w,task) || Access.is(task.get("created_by_user_id"),w.user()));
+  }
+
   boolean editsCases(Ctx c) {
-    return a.editsTask(c.w(), c.t()) || Access.is(c.t().get("created_by_user_id"), c.w().user());
+    return editsCases(c.w(),c.t());
+  }
+
+  private boolean supplement(Access.Who w,Map<String,Object> task,String status) {
+    return w.formal() && "TESTING".equals(status) && Access.is(task.get("tester_id"),w.user());
+  }
+
+  /** 用例仍挂在已有任务上，包含尚无用例的任务，不下发需求信息。 */
+  @GetMapping("/projects/{p}/case-targets")
+  public List<Map<String,Object>> caseTargets(@PathVariable long p) {
+    var w=a.read(p);
+    if (!w.formal()) return List.of();
+    var targets=new ArrayList<Map<String,Object>>();
+    for (var row:d.db.queryForList("""
+        SELECT t.id,t.name,CONCAT(p.code,'-',t.code) code,t.sprint_id,s.name sprint_name,
+          t.team_id,t.created_by_user_id,t.tester_id,g.stage,t.sub_status,
+          (SELECT COUNT(*) FROM issue_case c WHERE c.project_id=t.project_id AND c.issue_id=t.id AND c.deleted=0) case_count
+        FROM issue t JOIN project p ON p.id=t.project_id JOIN issue_group g ON g.id=t.issue_group_id
+        JOIN sprint s ON s.id=t.sprint_id AND s.project_id=t.project_id
+        WHERE t.project_id=? AND t.type<>'REQUIREMENT' AND g.stage<>'DONE'
+        ORDER BY t.code DESC
+        """,p)) {
+      String status=TaskFlow.status(row);
+      boolean current=supplement(w,row,status);
+      if (!OPEN.contains(status) || (!current && !editsCases(w,row)) || num(row.get("case_count"))>=100) continue;
+      var item=Access.out(row);
+      item.keySet().retainAll(Set.of("id","name","code","sprint_id","sprint_name","case_count"));
+      item.put("currentRound",current);
+      item.put("status",status);
+      targets.add(item);
+    }
+    return targets;
   }
 
   @PostMapping("/tasks/{id}/cases")
@@ -752,9 +807,8 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
     String s = c.status();
     require(OPEN.contains(s), "已归档或已取消的任务不能添加用例");
     var row = caseRow(in);
-    boolean inTest = "TESTING".equals(s) && Access.is(c.t().get("tester_id"), d.uid()) && !editsCases(c);
-    if (!inTest) allow(editsCases(c) || ("TESTING".equals(s) && Access.is(c.t().get("tester_id"), d.uid())));
-    boolean addedInTest = "TESTING".equals(s) && Access.is(c.t().get("tester_id"), d.uid());
+    boolean addedInTest=supplement(c.w(),c.t(),s);
+    allow(editsCases(c) || addedInTest);
     require(d.count("SELECT COUNT(*) FROM issue_case WHERE issue_id=? AND deleted=0", id) < 100, "每个任务最多 100 条用例");
     long caseId = insertCase(c.p(), id, row, addedInTest);
     if (addedInTest) {
@@ -879,7 +933,8 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
         "preset", c.t().get("tester_id") == null ? "" : c.t().get("tester_id").toString());
   }
 
-  public record Complete(Integer revision, String summary, List<String> links, List<Long> fileIds, Long testerId, Boolean auto) {}
+  public record Complete(Integer revision, String summary, List<String> links, List<Long> fileIds, Long testerId, Boolean auto,
+      List<Long> outputIds, List<TaskOutputs.Input> outputs) {}
 
   @PostMapping("/tasks/{id}/complete")
   public Map<String, Object> complete(@PathVariable long id, @RequestBody Complete in) {
@@ -892,9 +947,8 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
     }
     noBlocker(id);
     String summary = text(in.summary(), 5000, "完成说明", true);
-    var links = new ArrayList<String>();
-    if (in.links() != null) for (String l : in.links()) if (l != null && !l.isBlank()) links.add(text(l, 500, "成果链接", true));
-    require(links.size() <= 10, "成果链接最多 10 条");
+    var chosen = outputs.select(c.p(),id,in.outputIds(),in.outputs(),in.links());
+    var links = chosen.values();
     var files = f.files(c.p(), in.fileIds());
     Long tester = in.testerId();
     boolean auto = Boolean.TRUE.equals(in.auto()) || tester == null;
@@ -919,6 +973,8 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
     } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
       throw new IllegalStateException(e);
     }
+    for (Long oid : chosen.keySet())
+      d.db.update("INSERT INTO round_output(round_id,output_id) VALUES(?,?)",rid,oid);
     for (Long file : files) d.db.update("INSERT INTO issue_round_file(round_id,file_id) VALUES(?,?)", rid, file);
     d.db.update("UPDATE issue SET test_round=?,tester_id=? WHERE id=?", round, tester, id);
     f.move(f.task(id, true), "TEST", "WAIT_TEST", "确认完成，第 " + round + " 轮测试，测试人：" + nick(tester) + (auto ? "（自动分配）" : ""));

@@ -71,6 +71,8 @@ public class WebSocketServer {
         addSessionIntoPool(session, projectId, sprintId);
         int joinedCount = onlineCount.incrementAndGet();
         session.setMaxIdleTimeout(0); // Disable timeout
+        // HTTP 101 can precede registration in the project pool. Refresh clients once subscribed.
+        sendMsg(session, "{\"eventType\":\"DELIVERY\",\"kind\":\"READY\",\"id\":\"" + projectId + "\"}");
         this.startHeartbeat(session);
 
         if (log.isDebugEnabled()) {

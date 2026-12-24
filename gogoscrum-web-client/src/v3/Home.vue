@@ -9,6 +9,7 @@ onMounted(async () => {
   const p = route.params.projectId
   try {
     const me = await loadMe(p, true)
+    if (!me || route.params.projectId !== p) return
     router.replace({ path: '/projects/' + p + '/' + (me.home || 'board'), query: route.query })
   } catch {
     router.replace({ name: 'MyProjects' })

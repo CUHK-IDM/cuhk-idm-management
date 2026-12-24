@@ -98,6 +98,10 @@ for (const path of [
   '/projects/' + p.id + '/tasks',
   '/projects/' + p.id + '/overview',
   '/projects/' + p.id + '/me',
+  '/projects/' + p.id + '/discussions',
+  '/projects/' + p.id + '/outputs',
+  '/projects/' + p.id + '/output-summary',
+  '/projects/' + p.id + '/case-targets',
   '/projects/' + p.id + '/metrics'
 ]) {
   await outsider.call(path, undefined, 'GET', 403)

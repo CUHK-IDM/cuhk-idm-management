@@ -78,7 +78,16 @@ await lead.call(root + '/overview')
 await po.call(root + '/timeline')
 // 菜单
 const menus = async (c) => (await c.call(root + '/me')).menus
-assert.deepEqual(await menus(guest), ['board', 'tasks', 'knowledge'])
+assert.deepEqual(await menus(guest), ['board', 'tasks', 'cases', 'discussions', 'knowledge'])
+for (const path of ['/outputs', '/output-summary', '/github/commits']) {
+  await expect(guest, root + path, undefined, 'GET', 403)
+}
+assert(Array.isArray((await dev.call(root + '/output-summary')).tasks))
+assert((await menus(dev)).includes('outputs'))
+assert((await menus(dev)).includes('cases'))
+assert.deepEqual(await guest.call(root+'/case-targets'),[])
+assert((await dev.call(root+'/cases')).every(row=>!('requirement_name' in row)))
+await expect(dev,root+'/cases?requirementId=INTERNAL',undefined,'GET',403)
 assert(!(await menus(dev)).includes('sprints'))
 assert((await menus(pm)).includes('settings'))
 // 迭代计划只有项目经理维护
@@ -90,6 +99,24 @@ console.log('按角色限制：需求、任务、执行、编辑、取消、总�
 
 // ---------- 关闭按角色限制 ----------
 await setRestricted(false)
+// 关闭角色限制也不能获得关联仓库的权限，非法地址不得触发外部请求。
+const github = root + '/github'
+assert.deepEqual(await pm.call(github + '/repositories'), [])
+assert.deepEqual(await dev.call(github + '/commits'), {})
+await dev.call(github + '/repositories', undefined, 'GET', 403)
+await dev.call(github + '/repositories', {repository:'team/demo'}, 'POST', 403)
+await lead.call(github + '/repositories/1/retry', {}, 'POST', 403)
+await guest.call(github + '/repositories/1', undefined, 'DELETE', 403)
+await pm.call(github + '/repositories', {repository:'https://github.com.example.org/a/b'}, 'POST', 422)
+const discussions=root+'/discussions'
+const subject={category:'问答',title:'访客只读',body:'检查权限'}
+await guest.call(discussions,subject,'POST',403)
+const topicPath=discussions+'/'+(await dev.call(discussions,subject)).id
+await qa.call(topicPath+'/posts',{body:'检查回复'})
+const post=(await guest.call(topicPath)).posts[1]
+await dev.call(topicPath+'/manage',{action:'delete',revision:1,postId:post.id,reason:'检查'},'POST',403)
+await pm.call(topicPath+'/manage',{action:'close',revision:1})
+await dev.call(topicPath+'/posts',{body:'已关闭'},'POST',422)
 await dev.call(root + '/requirements')
 const free = await dev.call(root + '/requirements', requirement(qa.user.id))
 assert.equal(free.status, 'DESIGNING')

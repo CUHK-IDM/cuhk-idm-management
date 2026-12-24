@@ -62,7 +62,7 @@ onBeforeUnmount(() => narrow.removeEventListener('change', adapt))
         <router-view v-slot="{ Component, route }"><component :is="Component" :key="viewKey(route)" /></router-view>
       </div>
     </main>
-    <TaskDrawer />
+    <TaskDrawer v-if="route.name !== 'Outputs'" />
   </div>
 </template>
 <style lang="less">

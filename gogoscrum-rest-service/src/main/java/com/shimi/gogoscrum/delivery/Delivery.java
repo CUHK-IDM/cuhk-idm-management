@@ -158,7 +158,10 @@ public class Delivery {
   }
 
   public void signal(long p, String type, long id) {
-    long actor = uid();
+    signalAs(p,type,id,uid());
+  }
+
+  void signalAs(long p, String type, long id, long actor) {
     Runnable r =
         () -> com.shimi.gogoscrum.socket.WebSocketServer.deliveryEvent(this, p, actor, type, id);
     if (org.springframework.transaction.support.TransactionSynchronizationManager

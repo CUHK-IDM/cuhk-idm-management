@@ -4,10 +4,15 @@ import { ref, reactive, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import dayjs from 'dayjs'
+import { provideCommits } from './github'
 import TaskTimeline from './TaskTimeline.vue'
 import TaskCases from './TaskCases.vue'
 import TaskTest from './TaskTest.vue'
 import TaskForm from './TaskForm.vue'
+import OutputEditor from './OutputEditor.vue'
+import OutputLinks from './OutputLinks.vue'
+import RelatedDiscussions from './RelatedDiscussions.vue'
+import {selectedOutputs} from './outputs'
 import Attach from './Attach.vue'
 import PersonSelect from './PersonSelect.vue'
 import DesignView from './DesignView.vue'
@@ -17,6 +22,12 @@ const router = useRouter()
 const id = computed(() => route.query.task)
 const intent = computed(() => route.query.intent)
 const t = ref(null)
+async function copyPrefix(){
+  const prefix='['+codeLabel(t.value.code,'TASK')+'] '
+  try { await navigator.clipboard.writeText(prefix); ElMessage.success('已复制 '+prefix) }
+  catch { ElMessage.info('提交前缀 '+prefix) }
+}
+const commits = provideCommits(() => t.value?.outputs, id)
 const tab = ref('timeline')
 const loading = ref(false)
 const narrow = window.matchMedia('(max-width: 900px)').matches
@@ -87,10 +98,10 @@ function copyLink() {
 // ---------- 对话框 ----------
 const dlg = ref('')
 const busy = ref(false)
-const form = reactive({ summary: '', links: [''], files: [], mode: 'auto', testerId: '', note: '', reason: '', helperId: '', untilAt: null })
+const form = reactive({ summary: '', outputIds: [], outputs: [], files: [], mode: 'auto', testerId: '', note: '', reason: '', helperId: '', untilAt: null })
 const testerOptions = ref({ options: [], autoAvailable: false, auto: {} })
 async function open(kind) {
-  Object.assign(form, { summary: '', links: [''], files: [], mode: 'auto', testerId: '', note: '', reason: '', helperId: '', untilAt: null })
+  Object.assign(form, { summary: '', outputIds: [], outputs: [], files: [], mode: 'auto', testerId: '', note: '', reason: '', helperId: '', untilAt: null })
   if (kind === 'complete' || kind === 'tester') {
     testerOptions.value = await api.get('/tasks/' + t.value.id + '/tester-options')
     if (kind === 'complete') {
@@ -102,6 +113,10 @@ async function open(kind) {
 }
 /** 看板拖拽或其他页面的快捷入口：只打开对应操作，最终仍由服务端校验。 */
 function openIntent(k) {
+  if (k === 'cases') {
+    tab.value = 'cases'
+    return
+  }
   const known = ['start', 'complete', 'startTest', 'test', 'archive', 'reject', 'reopen']
   if (!known.includes(k)) return
   if (!has(k)) return ElMessage.warning('当前状态下你不能执行该操作')
@@ -118,7 +133,8 @@ async function submit() {
   if (k === 'complete')
     ok = await run('/complete', {
       summary: form.summary,
-      links: form.links.filter((x) => x.trim()),
+      outputIds: form.outputIds,
+      outputs: selectedOutputs(form.outputs),
       fileIds: form.files.map((f) => f.id),
       auto: form.mode === 'auto',
       testerId: form.mode === 'pick' ? form.testerId || null : null
@@ -179,6 +195,7 @@ const editOpen = ref(false)
       <header>
         <div class="title">
           <span class="code">{{ codeLabel(t.code, 'TASK') }}</span>
+          <el-button link type="primary" size="small" @click="copyPrefix">复制提交前缀</el-button>
           <h2>{{ t.name }}</h2>
         </div>
         <div class="tools">
@@ -230,6 +247,13 @@ const editOpen = ref(false)
           <el-tabs v-model="tab">
             <el-tab-pane v-if="has('test')" label="执行测试" name="test"><TaskTest :task="t" mode="run" @refresh="refresh" /></el-tab-pane>
             <el-tab-pane label="任务时间轴" name="timeline"><TaskTimeline :task="t" @refresh="refresh" /></el-tab-pane>
+            <el-tab-pane :label="'工作成果 (' + (t.outputs?.length||0) + ')'" name="outputs">
+              <OutputLinks v-if="t.outputs?.length" :rows="t.outputs" details/>
+              <el-empty v-else description="在提交进展或确认完成时添加成果链接" :image-size="55"/>
+            </el-tab-pane>
+            <el-tab-pane label="关联讨论" name="discussions">
+              <RelatedDiscussions v-if="tab==='discussions'" kind="TASK" :target="t.id"/>
+            </el-tab-pane>
             <el-tab-pane label="任务描述" name="desc">
               <div class="rich" v-html="t.description || '<p class=muted>未填写任务描述</p>'" />
               <h4>附件</h4>
@@ -294,14 +318,13 @@ const editOpen = ref(false)
           <el-form-item label="完成说明" required>
             <el-input v-model="form.summary" type="textarea" :rows="4" maxlength="5000" placeholder="说明完成了哪些内容、如何自测、需要测试特别注意的地方" />
           </el-form-item>
-          <el-form-item label="成果链接">
-            <div class="links">
-              <div v-for="(l, i) in form.links" :key="i" class="link-row">
-                <el-input v-model="form.links[i]" maxlength="500" placeholder="例如合并请求、部署地址、文档链接" :aria-label="'第 ' + (i + 1) + ' 条成果链接'" />
-                <el-button link :disabled="form.links.length === 1" @click="form.links.splice(i, 1)">删除</el-button>
-              </div>
-              <el-button link type="primary" icon="Plus" :disabled="form.links.length >= 10" @click="form.links.push('')">添加链接</el-button>
-            </div>
+          <el-form-item v-if="t.outputs?.length" label="选择已有成果（保留原完成人）">
+            <el-checkbox-group v-model="form.outputIds" :max="10-selectedOutputs(form.outputs).length" class="choices">
+              <el-checkbox v-for="o in t.outputs" :key="o.id" :value="o.id" :title="o.url">{{o.restricted ? '已登记 · 内容受限' : o.title || commits[o.id]?.commit?.message || o.url}} · {{o.author_name}}</el-checkbox>
+            </el-checkbox-group>
+          </el-form-item>
+          <el-form-item label="补充成果（本轮合计最多 10 条）">
+            <OutputEditor v-model="form.outputs" :max="10-form.outputIds.length"/>
           </el-form-item>
           <el-form-item label="附件"><Attach v-model="form.files" /></el-form-item>
           <el-form-item label="测试人" required>
@@ -410,8 +433,9 @@ header { display: flex; justify-content: space-between; gap: 12px; align-items: 
 .muted { color: var(--el-text-color-secondary); font-size: 12px; }
 .block { display: block; width: 100%; line-height: 1.6; margin-top: 4px; }
 .rich { line-height: 1.8; font-size: 14px; overflow-x: auto; }
-.links { width: 100%; }
-.link-row { display: flex; gap: 6px; margin-bottom: 6px; }
+.choices{display:grid;width:100%;max-height:190px;overflow:auto}
+.choices :deep(.el-checkbox__label){white-space:normal;overflow-wrap:anywhere}
+.choices :deep(.el-checkbox){height:auto;margin:5px 0}
 .facts { display: grid; grid-template-columns: 80px 1fr; gap: 6px; font-size: 13px; background: var(--el-fill-color-lighter); padding: 10px 14px; border-radius: 6px; }
 .facts dt { color: var(--el-text-color-secondary); }
 .facts dd { margin: 0; }

@@ -58,6 +58,7 @@
 
 <script>
 import qs from 'qs'
+import { resetProjectSession } from '@/v3/core'
 import utils from '@/utils/util.js'
 import { userApi } from '@/api/user'
 import OauthLogins from '@/components/user/OauthLogins.vue'
@@ -145,6 +146,7 @@ export default {
                 this.submitting = false
               } else {
                 if(res.data.user.mustChangePassword){this.changeRequired=true;this.msg='';return}
+                resetProjectSession()
                 this.$store.set('user',res.data.user)
                 if(localStorage.getItem('lastUrl') || this.$store.get('lastBoard-'+res.data.user.id)){utils.afterLogin(res.data.user);return}
                 import('@/api/project').then(async({projectApi})=>{

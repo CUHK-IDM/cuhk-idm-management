@@ -173,14 +173,15 @@ if (process.env.DELIVERY_FIXTURE === 'isolated') {
         ({ ws }) =>
           new Promise((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error('WebSocket 连接超时')), 7000)
-            ws.addEventListener(
-              'open',
-              () => {
-                clearTimeout(timer)
-                resolve()
-              },
-              { once: true }
-            )
+            // HTTP 101 后仍可能未注册到项目消息池，等待应用层确认。
+            const ready = ({data}) => {
+              const event = JSON.parse(data)
+              if (event.eventType !== 'DELIVERY' || event.kind !== 'READY' || event.id !== String(p)) return
+              clearTimeout(timer)
+              ws.removeEventListener('message', ready)
+              resolve()
+            }
+            ws.addEventListener('message', ready)
             ws.addEventListener(
               'error',
               () => {

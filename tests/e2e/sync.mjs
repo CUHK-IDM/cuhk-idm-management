@@ -14,9 +14,8 @@ try {
         constructor(...args) {
           super(...args)
           const url = typeof args[0] === 'string' ? args[0] : String(args[0])
-          window.__v3WsAll = (window.__v3WsAll || []).concat(url)
+          window.__v3WsAll = (window.__v3WsAll || []).concat(url.split('?')[0])
           this.addEventListener('open', () => {
-            window.__v3Connected = true
             window.__v3WsUrl = url
           })
           this.addEventListener('close', (ev) => {
@@ -25,7 +24,8 @@ try {
           this.addEventListener('message', (e) => {
             try {
               const m = JSON.parse(e.data)
-              if (m && m.eventType === 'DELIVERY') {
+              if (m?.eventType === 'DELIVERY' && m.kind === 'READY') window.__v3Connected = true
+              if (m?.eventType === 'DELIVERY' && m.kind === 'ISSUE') {
                 window.__v3LastRemote = Date.now()
                 window.__v3RemoteCount = (window.__v3RemoteCount || 0) + 1
               }
@@ -52,18 +52,19 @@ try {
     const input = form.getByPlaceholder('用动词开头，例如：实现订单导出接口')
     assert.equal(await input.inputValue(), from)
     await input.fill(to)
+    const wsBefore = await b.evaluate(() => window.__v3RemoteCount || 0)
     const t = performance.now()
     const saved = a.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/tasks/' + task.id))
     await form.getByRole('button', { name: '保存修改' }).click()
     assert.equal((await (await saved).json()).name, to)
     // 等待 b 收到 WebSocket 推送（最多 8s）
-    const wsBefore = await b.evaluate(() => window.__v3RemoteCount || 0)
     let wsAfter = wsBefore
     const wsDeadline = Date.now() + 8000
     while (wsAfter === wsBefore && Date.now() < wsDeadline) {
       await b.waitForTimeout(200)
       wsAfter = await b.evaluate(() => window.__v3RemoteCount || 0)
     }
+    assert(wsAfter > wsBefore, '第二个浏览器未收到任务通知')
     console.log('WS push received on b:', wsAfter > wsBefore, '(before=' + wsBefore + ' after=' + wsAfter + ')')
     await b.locator('.card .name').filter({ hasText: new RegExp('^' + to + '$') }).first().waitFor({ timeout: 10000 })
     console.log('update visible on second browser after', Math.round(performance.now() - t), 'ms')

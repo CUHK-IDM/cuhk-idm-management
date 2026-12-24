@@ -1,4 +1,5 @@
 <script setup>
+import RelatedDiscussions from './RelatedDiscussions.vue'
 // 需求详情（9.2）：概览 / 需求设计（编写、评审、历史版本）/ 任务 / 变更记录。
 import { ref, reactive, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -266,6 +267,9 @@ const STATE_NAME = { ...Object.fromEntries(Object.entries(REQ_STATUS).map(([k, v
           </el-table-column>
           <el-table-column label="迭代" prop="sprint_name" width="120" />
         </el-table>
+      </el-tab-pane>
+      <el-tab-pane label="关联讨论" name="discussions">
+        <RelatedDiscussions v-if="tab==='discussions'" kind="REQ" :target="r.id"/>
       </el-tab-pane>
       <el-tab-pane label="变更记录" name="history">
         <el-timeline>

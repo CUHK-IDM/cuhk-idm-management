@@ -1,5 +1,63 @@
 # API 接口文档
 
+## V3 测试用例
+
+- `GET /api/projects/{p}/cases` 返回任务下的有效用例及最近结果。支持 sprintId、requirementId 筛选。未获需求权限时不返回需求名，按需求筛选返回 403。
+- `GET /api/projects/{p}/case-targets` 返回当前成员可新增用例的任务，含零用例任务，不含已归档、已取消或已有 100 条有效用例的任务。currentRound 表示由当前测试人补充并立即计入本轮。
+- `POST /api/tasks/{id}/cases` 继续使用任务用例接口，写入前锁定任务并重新检查角色、阶段和条数。没有单独的项目级无归属用例。旧地址 `tasks?view=cases` 和 `test/...` 跳转到 `cases`。
+
+## V3 增量 · GitHub 成员和提交采集
+
+以下会话接口使用前缀 `/api/projects/{p}/github`，项目经理均指真实角色。
+
+| 方法与相对路径 | 行为 |
+|---|---|
+| GET /identities | 项目经理、管理员读取已核验映射 |
+| PUT /identities/{user} | 同上，按平台用户 ID 提交 login 和可选 previousId。换绑核对旧 GitHub 数字 ID。格式不合法、个人账号不存在、组织账号、账号重复或 GitHub 限流时返回 422 和具体原因 |
+| DELETE /identities/{user}?previousId=… | 同上，解除绑定。已登记成果保留 |
+| PUT /repositories/{id}/feed | 同上，提交 branch、polling。编辑带 revision，成功后仅此次返回 secret |
+| DELETE /repositories/{id}/feed?revision=… | 同上，停止采集，作废原密钥 |
+| POST /repositories/{id}/backfill | 同上，按已保存分支将最近 20 条去重入队 |
+| GET /captures | 本人提交。manage=true 仅项目经理、管理员及有小组范围的组长使用，仓库内容另行鉴权 |
+| POST /captures/{id} | 传 revision 和 action。LINK 需 taskId，更正需 reason。IGNORE、RESTORE 仅允许作者操作本人待处理记录 |
+
+独立接收地址为 `POST /api/hooks/github/{仓库绑定ID}`，代理转发到 `/hooks/github/{id}`。仅接收 application/json、ping 和 push。以原始请求字节验证 X-Hub-Signature-256，核对仓库 ID、名称、分支和事件中携带的安装 ID。按 X-GitHub-Delivery 和 SHA 去重，未通过验签返回 403。仅保存队列所需标识，正文不入库。请求上限 5 MiB，每次最多 2048 条。参考 [GitHub 验签说明](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries) 和 [push 事件](https://docs.github.com/en/webhooks/webhook-events-and-payloads#push)。
+
+## V3 增量 · GitHub 提交摘要
+
+以下路径以 `/api/projects/{p}/github` 为前缀，沿用登录会话和 CSRF。所有平台 ID 按十进制字符串处理。
+
+| 方法与路径 | 权限和行为 |
+|---|---|
+| GET /repositories | 真实项目经理或系统管理员查看本项目的绑定列表 |
+| POST /repositories | 同上。请求体 `{"repository":"owner/repo"}`。仅允许 GitHub.com 仓库，服务端验证名称、仓库 ID 和可见性，失败返回 422 |
+| DELETE /repositories/{id} | 同上。按绑定 ID 与项目 ID 同时匹配，级联清理缓存 |
+| POST /repositories/{id}/retry | 同上。重置失败的查询，不绕过正在生效的限流 |
+| GET /commits?task={id} | 项目可读成员。省略 task 时查询项目全部成果。按成果 ID 返回 state 和可选 commit。未绑定或撤回的链接不在响应中，私有仓库会复核成员权限 |
+
+状态有 PENDING、READY、AUTH、DENIED、MISSING、LIMIT、UNAVAILABLE。只有 READY 且授权有效时才返回摘要。待处理或失败项返回 `retry` 和 `retryAfter`（建议下次查询的秒数）。任务首次补全由后台独立重试，打开的页面自动刷新。已缓存成果展示前仍核对权限，同一公开仓库的匿名并发复核合并处理。摘要包含 sha、message、author、authorId、login、committer、date 以及可选 additions、deletions、total。响应不含 diff、文件内容和邮箱字段。任务保存和原始成果读取均不依赖此接口。
+
+## V3 增量 · 讨论和成果
+
+以下路径省略网关 /api，ID 用十进制字符串传递。按现有会话及 CSRF 规则调用。令 D 为 `/projects/{p}/discussions`。
+
+| 方法及路径 | 用途 |
+|---|---|
+| GET D | 按 keyword 查标题和有效回复，按 kind、target 组合反查引用。置顶和更新时间倒序 |
+| GET D/references | 当前可选引用，kind 为 REQ、TASK、NODE、EVENT。逐次校验项目和需求阅读权限 |
+| POST D | 创建实名话题，传 title、category、body，可选 refs（kind、id 数组）、mentions（用户 ID 数组）、fileIds |
+| GET D/{id} | 话题、revision、posts、accepted_id。不可见引用只返回 restricted，已删除回复隐藏正文、引用和附件 |
+| POST D/{id}/posts | 提交 body 和可选 parentId、refs、mentions、fileIds。父回复必须在同话题内且未被删除 |
+| POST D/{id}/manage | 传 revision、action。accept、delete 还需 postId，删除必填 reason。其他动作有 unaccept、pin、unpin、close、reopen。内容变更时返回 409 |
+| GET /projects/{p}/outputs | 正式成员或管理员读取项目有效成果，含任务、迭代、节点、完成人和最近测试轮次 |
+| GET /projects/{p}/output-summary | 正式成员或管理员只读。返回 sprints、currentSprintId、tasks（含零成果任务，排除需求和已取消任务）、outputs、rounds、executions。以字符串 ID 关联，无测试正文、附件和需求字段 |
+| POST /tasks/{id}/progress | PROGRESS 支持 outputs 数组，每项含 url、可选 title 和 kind（OTHER、DEMO、DOC、DESIGN），GitHub 类型由服务端判定。COMMENT 不支持成果 |
+| POST /tasks/{id}/complete | 在原参数上增加 outputIds 与 outputs，兼容原 links，合计最多 10 条。/tasks/{id} 及轮次数据均提供 outputs |
+
+访客不可读取项目成果汇总、项目成果列表及项目级 GitHub 摘要。单任务访问继续沿用看板权限。已绑定私库未核验通过时，成果行返回 restricted=true，不下发链接、标题、仓库及提交标识，轮次 links 同步过滤。执行用例按轮次与实际执行人汇总。测试轮次的 output_ids 是逗号分隔的字符串 ID，选定版本以该轮记录为准。
+
+讨论通知 N17、N18、N19 分别表示提及、回复和采纳，target_type 为 DISCUSSION。只有正式项目成员和管理员能发言。删除仅限管理员和真实项目经理，按项目校验后写入删除人、原因及操作记录。
+
 ## 第一期：分级权限（默认关闭）
 
 以下接口 ID 使用十进制字符串。项目配置版本取 GET /projects/{p}/teams 返回的 actions.revision；该对象还包含 tiered、canConfigure、canCreate、canSuggest、canReview 和 managedTeams。原共享编辑规则适用于开关关闭时。

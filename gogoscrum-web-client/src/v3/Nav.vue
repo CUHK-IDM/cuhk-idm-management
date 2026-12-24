@@ -13,8 +13,11 @@ const ALL = {
   board: ['看板', 'Grid', 'board'],
   requirements: ['需求', 'Box', 'requirements'],
   tasks: ['任务', 'Tickets', 'tasks'],
+  cases: ['测试用例', 'List', 'cases'],
+  outputs: ['成果汇总', 'Collection', 'outputs'],
   sprints: ['迭代', 'Calendar', 'sprints'],
   releases: ['版本发布', 'Promotion', 'releases'],
+  discussions: ['讨论区', 'ChatDotRound', 'discussions'],
   knowledge: ['知识库', 'Reading', 'knowledge'],
   settings: ['项目设置', 'Setting', 'details']
 }

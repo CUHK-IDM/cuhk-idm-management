@@ -29,8 +29,11 @@ public class MemberApi {
     menus.add("board");
     if (a.seesRequirements(w)) menus.add("requirements");
     menus.add("tasks");
+    menus.add("cases");
+    if (w.formal() || w.admin()) menus.add("outputs");
     if (manager) menus.add("sprints");
     if (w.has("PM") || w.has("PRODUCT")) menus.add("releases");
+    menus.add("discussions");
     menus.add("knowledge");
     if (a.managesMembers(w)) menus.add("settings");
     String home =

@@ -1,6 +1,7 @@
 <script setup>
 // 测试（6.6）：本轮信息 + 每条用例的结果录入；以及「测试记录」页签显示每一轮的每条结果。
 import { ref, reactive, watch, computed } from 'vue'
+import OutputLinks from './OutputLinks.vue'
 import Attach from './Attach.vue'
 import { api, full, changed } from './core'
 const props = defineProps({ task: { type: Object, required: true }, mode: { type: String, default: 'run' } })
@@ -73,9 +74,9 @@ const resultOf = (r, id) => (r.results || []).find((x) => x.case_id === id)
       <div class="summary">
         <div><b>第 {{ round.round_no }} 轮</b> · 提交人 {{ round.submitter_name }} · {{ full(round.created_at) }}</div>
         <div class="line"><span class="k">完成说明</span>{{ round.summary }}</div>
-        <div v-if="round.links?.length" class="line">
+        <div v-if="round.outputs?.length" class="line">
           <span class="k">成果链接</span>
-          <span><a v-for="l in round.links" :key="l" :href="/^https?:/.test(l) ? l : undefined" target="_blank" rel="noopener" class="link">{{ l }}</a></span>
+          <OutputLinks :rows="round.outputs"/>
         </div>
         <div v-if="round.files?.length" class="line">
           <span class="k">附件</span><Attach :model-value="round.files" readonly />
@@ -126,7 +127,7 @@ const resultOf = (r, id) => (r.results || []).find((x) => x.case_id === id)
             <span class="muted ml">测试人 {{ r.tester_name }}{{ r.auto_assigned ? '（自动分配）' : '' }} · 提交 {{ full(r.created_at) }}{{ r.concluded_at ? ' · 结论 ' + full(r.concluded_at) : '' }}</span>
           </template>
           <div class="line"><span class="k">完成说明</span>{{ r.summary }}</div>
-          <div v-if="r.links?.length" class="line"><span class="k">成果链接</span>{{ r.links.join('；') }}</div>
+          <div v-if="r.outputs?.length" class="line"><span class="k">成果链接</span><OutputLinks :rows="r.outputs"/></div>
           <el-table :data="r.case_snapshot" size="small" class="results">
             <el-table-column label="用例" prop="name" min-width="180" />
             <el-table-column label="结果" width="90">

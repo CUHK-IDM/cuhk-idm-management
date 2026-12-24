@@ -50,5 +50,5 @@ if [[ ${BROWSER_TEST:-0} == 1 ]]; then
     waiturl "http://127.0.0.1:$port/"
     kill -0 "$!"
   done
-  for test in first-login smoke v3 sync permissions; do node "$ROOT/tests/e2e/$test.mjs"; done
+  for test in first-login smoke v3 sync permissions discussions project-cases; do node "$ROOT/tests/e2e/$test.mjs"; done
 fi

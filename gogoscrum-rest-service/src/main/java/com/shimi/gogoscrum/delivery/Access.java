@@ -182,6 +182,12 @@ SELECT 1 FROM project_member m WHERE m.project_id=? AND (
     return w;
   }
 
+  public Who readOutputs(long p) {
+    var w = read(p);
+    allow(w.formal() || w.admin());
+    return w;
+  }
+
   public Who formal(long p) {
     var w = who(p);
     allow(w.formal());

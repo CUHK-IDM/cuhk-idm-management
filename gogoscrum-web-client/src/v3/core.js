@@ -16,9 +16,30 @@ export const api = {
 // ---------- 当前项目与身份 ----------
 export const projectId = () => useRoute().params.projectId
 const meCache = reactive({})
+let generation = 0
+const identityRequests = new Map()
+export function resetProjectSession() {
+  generation++
+  identityRequests.clear()
+  for (const cache of [meCache, peopleCache, optionCache])
+    for (const key of Object.keys(cache)) delete cache[key]
+  for (const [id, socket] of Object.entries(sockets)) {
+    clearInterval(socket.ping)
+    socket.ws.close()
+    delete sockets[id]
+  }
+}
 export async function loadMe(p, force = false) {
   if (!p) return null
-  if (!meCache[p] || force) meCache[p] = await api.get('/projects/' + p + '/me')
+  if (!meCache[p] || force) {
+    const session = generation
+    const request = Symbol()
+    identityRequests.set(p, request)
+    const who = await api.get('/projects/' + p + '/me')
+    if (session !== generation) return null
+    if (identityRequests.get(p) !== request) return who
+    meCache[p] = who
+  }
   return meCache[p]
 }
 export function useMe() {
@@ -31,7 +52,9 @@ export function useMe() {
 const peopleCache = reactive({})
 export async function loadPeople(p, force = false) {
   if (!peopleCache[p] || force) {
+    const session = generation
     const rows = await api.get('/projects/' + p + '/people')
+    if (session !== generation) return []
     peopleCache[p] = rows.map((x) => ({
       ...x,
       roles: x.roles ? x.roles.split(',') : [],
@@ -50,7 +73,12 @@ export function usePeople() {
 
 const optionCache = reactive({})
 export async function loadOptions(p, force = true) {
-  if (!optionCache[p] || force) optionCache[p] = await api.get('/projects/' + p + '/options')
+  if (!optionCache[p] || force) {
+    const session = generation
+    const options = await api.get('/projects/' + p + '/options')
+    if (session !== generation) return {}
+    optionCache[p] = options
+  }
   return optionCache[p]
 }
 
@@ -67,6 +95,7 @@ function socketOf(p) {
   const url = /^wss?:/.test(base) ? base : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + base
   const ws = new ReconnectingWebSocket(url + '/' + p + '/0')
   ws.addEventListener('message', (e) => {
+    if (sockets[p]?.ws !== ws) return
     try {
       const m = JSON.parse(e.data)
       if (m.eventType !== 'DELIVERY') return

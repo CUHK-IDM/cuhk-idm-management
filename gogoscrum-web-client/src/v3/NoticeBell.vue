@@ -32,7 +32,8 @@ async function go(n) {
   open.value = false
   if (!n.read_at) data.value = await api.post('/notifications/read', { ids: [n.id] })
   const base = '/projects/' + n.project_id
-  if (n.target_type === 'REQUIREMENT') router.push(base + '/requirements/' + n.target_id)
+  if (n.target_type === 'DISCUSSION') router.push(base + '/discussions/' + n.target_id)
+  else if (n.target_type === 'REQUIREMENT') router.push(base + '/requirements/' + n.target_id)
   else {
     const path = route.params.projectId === n.project_id && route.path.startsWith(base + '/') ? route.path : base + '/my'
     router.push({ path, query: { ...(path === route.path ? route.query : {}), task: n.target_id } })

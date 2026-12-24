@@ -73,6 +73,7 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
 </script>
 <template>
   <Page :title="hello" :caption="data ? '你在本项目的角色：' + (data.roles || []).map((r) => ROLE[r]).join('、') + (overdueCount ? '。有 ' + overdueCount + ' 项任务已延期，请优先处理' : '') : ''">
+    <template #actions><el-button icon="Connection" @click="$router.push({name:'GitHubInbox'})">我的 GitHub 提交</el-button></template>
     <div v-if="data">
       <div class="buckets">
         <div v-for="[k, name, tip, color] in visibleBuckets" :key="k" class="bucket" :class="[color, { on: bucket === k }]" role="button" tabindex="0" :title="tip" @click="bucket = bucket === k ? '' : k" @keydown.enter="bucket = bucket === k ? '' : k">

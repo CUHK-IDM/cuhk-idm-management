@@ -70,21 +70,29 @@ public class WorkApi {
   @GetMapping("/projects/{p}/cases")
   public List<Map<String, Object>> cases(
       @PathVariable long p, @RequestParam(required = false) Long sprintId, @RequestParam(required = false) String requirementId) {
-    a.read(p);
+    var w=a.read(p);
+    if(requirementId!=null) {
+      allow(a.seesRequirements(w));
+      if(!"INTERNAL".equals(requirementId))
+        allow(a.seesRequirement(w,d.one("SELECT design_version FROM issue WHERE project_id=? AND type='REQUIREMENT' AND id=?",p,num(requirementId))));
+    }
     var list = new ArrayList<Map<String, Object>>();
     for (var r : d.db.queryForList(
         """
 SELECT c.id,c.name,c.precondition,c.steps,c.expected,c.importance,c.added_in_test,t.id task_id,CONCAT(p.code,'-',t.code) task_code,t.name task_name,
-r.name requirement_name,s.name sprint_name,
+r.name requirement_name,r.design_version,s.name sprint_name,
 (SELECT x.result FROM issue_case_result x JOIN issue_test_round o ON o.id=x.round_id WHERE x.case_id=c.id ORDER BY o.round_no DESC LIMIT 1) last_result
-FROM issue_case c JOIN issue t ON t.id=c.issue_id JOIN project p ON p.id=t.project_id JOIN sprint s ON s.id=t.sprint_id
-LEFT JOIN issue r ON r.id=t.requirement_id
+FROM issue_case c JOIN issue t ON t.id=c.issue_id AND t.project_id=c.project_id AND t.type<>'REQUIREMENT'
+JOIN project p ON p.id=t.project_id JOIN sprint s ON s.id=t.sprint_id AND s.project_id=t.project_id
+LEFT JOIN issue r ON r.id=t.requirement_id AND r.project_id=t.project_id
 WHERE c.project_id=? AND c.deleted=0 AND COALESCE(t.sub_status,'')<>'CANCELLED' AND (? IS NULL OR t.sprint_id=?)
 AND (? IS NULL OR (?='INTERNAL' AND t.requirement_id IS NULL) OR t.requirement_id=?)
 ORDER BY t.code DESC,c.seq LIMIT 3000
 """,
         p, sprintId, sprintId, requirementId, requirementId, "INTERNAL".equals(requirementId) || requirementId == null ? null : num(requirementId))) {
       var m = new LinkedHashMap<>(Access.out(r));
+      if (r.get("design_version")==null || !a.seesRequirement(w,r)) m.remove("requirement_name");
+      m.remove("design_version");
       m.put("steps", TaskApi.parse(r.get("steps")));
       list.add(m);
     }
@@ -153,6 +161,46 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
       case "risk" -> num(r.get("overdue_days")) > 0 || Boolean.TRUE.equals(r.get("blocked")) || num(r.get("stale_days")) > 0;
       default -> true;
     };
+  }
+
+  /** 只读交付视图。从可见任务出发，零链接任务也保留，不加载需求、测试正文和附件。 */
+  @GetMapping("/projects/{p}/output-summary")
+  public Map<String,Object> outputSummary(@PathVariable long p) {
+    a.readOutputs(p);
+    var plan = sprints(p);
+    var result = new LinkedHashMap<String,Object>();
+    result.put("sprints",plan);
+    result.put("currentSprintId",current(plan));
+    result.put("tasks",Access.out(d.db.queryForList("""
+        SELECT t.id,CONCAT(p.code,'-',t.code) code,t.name,t.team_id,t.owner_id,u.nickname owner_name,
+          IF(s.backlog=1,NULL,s.id) sprint_id,s.name sprint_name,g.stage,t.sub_status,
+          (SELECT GROUP_CONCAT(c.user_id) FROM issue_collaborator c WHERE c.issue_id=t.id) collaborator_ids
+        FROM issue t JOIN project p ON p.id=t.project_id JOIN issue_group g ON g.id=t.issue_group_id
+        JOIN sprint s ON s.id=t.sprint_id AND s.project_id=t.project_id LEFT JOIN user u ON u.id=t.owner_id
+        WHERE t.project_id=? AND t.type<>'REQUIREMENT' AND COALESCE(t.sub_status,'')<>'CANCELLED'
+        ORDER BY t.last_progress_at DESC,t.id DESC
+        """,p)));
+    result.put("outputs",tasks.outputs(p));
+    result.put("rounds",Access.out(d.db.queryForList("""
+        SELECT r.id,r.issue_id,r.round_no,r.tester_id,u.nickname tester_name,r.created_at,r.started_at,
+          r.concluded_at,r.conclusion,JSON_LENGTH(r.case_snapshot) total,
+          (SELECT GROUP_CONCAT(ro.output_id) FROM round_output ro JOIN task_output o
+            ON o.id=ro.output_id AND o.project_id=r.project_id AND o.issue_id=r.issue_id
+            WHERE ro.round_id=r.id) output_ids
+        FROM issue_test_round r JOIN issue t ON t.id=r.issue_id AND t.project_id=r.project_id
+        LEFT JOIN user u ON u.id=r.tester_id
+        WHERE r.project_id=? AND t.type<>'REQUIREMENT' AND COALESCE(t.sub_status,'')<>'CANCELLED'
+        ORDER BY r.round_no DESC
+        """,p)));
+    result.put("executions",Access.out(d.db.queryForList("""
+        SELECT cr.round_id,cr.tester_id,u.nickname tester_name,COUNT(*) executed,
+          SUM(cr.result='PASS') passed,SUM(cr.result='BLOCKED') blocked
+        FROM issue_case_result cr JOIN issue_test_round r ON r.id=cr.round_id
+        JOIN issue t ON t.id=r.issue_id AND t.project_id=r.project_id LEFT JOIN user u ON u.id=cr.tester_id
+        WHERE r.project_id=? AND t.type<>'REQUIREMENT' AND COALESCE(t.sub_status,'')<>'CANCELLED'
+        GROUP BY cr.round_id,cr.tester_id,u.nickname
+        """,p)));
+    return result;
   }
 
   @GetMapping("/projects/{p}/board")

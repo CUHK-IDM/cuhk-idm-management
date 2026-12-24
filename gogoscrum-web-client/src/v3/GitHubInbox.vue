@@ -1,0 +1,248 @@
+<script setup>
+import { ref, computed, watch } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { api, useLive, useMe, full, codeLabel, changed } from './core'
+import Page from '@/delivery/Layout.vue'
+import GitHubRepositories from './GitHubRepositories.vue'
+const router = useRouter(),
+  route = useRoute(),
+  me = useMe()
+const path = '/projects/' + route.params.projectId + '/github/captures'
+const manage = ref(false),
+  filter = ref('ALL'),
+  term = ref(''),
+  busy = ref(false),
+  loading = ref(false)
+const data = ref({ items: [], tasks: [] }),
+  selected = ref(null),
+  target = ref(''),
+  reason = ref('')
+const checked = ref([])
+function selectPending(items) {
+  checked.value = items.filter((x) => x.state === 'PENDING')
+}
+const canManage = computed(() => me.value.can.manageSettings || me.value.roles.includes('LEAD'))
+const labels = {
+  RESTRICTED: '暂不可读',
+  PENDING: '待关联',
+  LINKED: '已关联',
+  EXISTING: '已登记',
+  IGNORED: '已忽略',
+  UNKNOWN: '作者待核实',
+  QUEUED: '待补全'
+}
+const sources = { PUSH: 'Webhook', POLL: '定时拉取', BACKFILL: '手动补采' }
+const rows = computed(() =>
+  data.value.items.filter(
+    (row) =>
+      (filter.value === 'ALL' || filter.value === row.state) &&
+      [
+        row.sha,
+        row.repo,
+        row.commit?.message,
+        row.commit?.login,
+        row.author_name,
+        row.task_name,
+        codeLabel(row.task_code)
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(term.value.toLowerCase().trim())
+  )
+)
+let version = 0
+async function load() {
+  const seq = ++version
+  loading.value = true
+  try {
+    const result = await api.get(path, { manage: manage.value })
+    if (seq === version) data.value = result
+  } catch {
+    if (seq === version) data.value = { items: [], tasks: [] }
+  } finally {
+    if (seq === version) loading.value = false
+  }
+}
+watch(manage, () => {
+  data.value = { items: [], tasks: [] }
+  filter.value = 'ALL'
+  selected.value = null
+  load()
+})
+useLive(load)
+load()
+function choose(row) {
+  selected.value = row
+  target.value = ''
+  reason.value = ''
+}
+async function update(row, action) {
+  busy.value = true
+  try {
+    const batch = row.batch || [row]
+    let done = 0
+    try {
+      for (const entry of batch) {
+        await api.post(path + '/' + entry.id, {
+          action,
+          revision: entry.revision,
+          taskId: action === 'LINK' ? target.value : null,
+          reason: reason.value
+        })
+        done++
+      }
+      ElMessage.success(action === 'LINK' ? '已同步到任务成果和时间轴' : '已更新')
+    } catch {
+      if (batch.length > 1) ElMessage.warning('已完成 ' + done + ' / ' + batch.length + ' 条，剩余提交请核对后重新选择')
+    }
+    selected.value = null
+    changed()
+    await load()
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+<template>
+  <Page title="GitHub 提交" caption="在提交说明首行写入任务前缀，如 [MALL-T24]。没有匹配到任务的提交可在这里关联。">
+    <template #actions>
+      <el-button v-if="me.can.manageSettings" @click="router.push({ name: 'DeliveryTeams' })">绑定成员账号</el-button>
+      <GitHubRepositories v-if="me.can.manageSettings" />
+      <el-button @click="router.push({ name: 'Outputs' })">成果汇总</el-button>
+    </template>
+    <div class="delivery-tools">
+      <el-radio-group v-if="canManage" v-model="manage">
+        <el-radio-button :value="false">我的提交</el-radio-button>
+        <el-radio-button :value="true">{{ me.can.manageSettings ? '项目提交' : '本组已关联' }}</el-radio-button>
+      </el-radio-group>
+      <el-select v-model="filter" aria-label="关联状态">
+        <el-option label="全部状态" value="ALL" />
+        <el-option
+          v-for="(name, key) in labels"
+          :key="key"
+          :label="name + ' · ' + data.items.filter((o) => o.state === key).length"
+          :value="key" />
+      </el-select>
+      <el-input v-model="term" placeholder="提交说明、SHA、成员或任务" clearable />
+      <el-button v-if="!manage && checked.length" type="primary" @click="choose({ batch: checked.slice() })"
+        >批量关联（{{ checked.length }}）</el-button
+      >
+      <el-button icon="Refresh" @click="load">刷新</el-button>
+    </div>
+    <p v-if="data.bound === false && !manage">
+      本项目还没有绑定你的 GitHub 账号，请联系项目经理在「项目设置 → 成员与小组」绑定。
+    </p>
+    <p v-else>仅显示当前有权读取的仓库提交。任务完成提测后保留原有测试证据。</p>
+    <el-table v-loading="loading" :data="rows" empty-text="暂无匹配的提交" @selection-change="selectPending">
+      <el-table-column v-if="!manage" type="selection" width="45" :selectable="(row) => row.state === 'PENDING'" />
+      <el-table-column label="提交" min-width="270">
+        <template #default="{ row }">
+          <a
+            v-if="row.sha"
+            :href="'https://github.com/' + row.repo + '/commit/' + row.sha"
+            target="_blank"
+            rel="noopener noreferrer"
+            >{{ row.repo }} · {{ row.sha.slice(0, 8) }} ↗</a
+          >
+          <div v-if="row.sha">{{ row.commit?.message || '正在获取提交信息' }}</div>
+          <small v-if="row.sha"
+            >{{ row.branch }} · {{ sources[row.source] }} · {{ full(row.commit?.date || row.created_at) }}</small
+          >
+        </template>
+      </el-table-column>
+      <el-table-column label="提交作者" min-width="120"
+        ><template #default="{ row }"
+          >{{ row.author_name || '—' }}
+          <div v-if="row.commit?.login">@{{ row.commit.login }}</div></template
+        ></el-table-column
+      >
+      <el-table-column label="状态 / 关联任务" min-width="220"
+        ><template #default="{ row }">
+          <el-tag :type="row.state === 'LINKED' ? 'success' : row.state === 'PENDING' ? 'warning' : 'info'">{{
+            labels[row.state]
+          }}</el-tag>
+          <div v-if="row.issue_id">
+            <el-link type="primary" @click="router.push({ name: 'Tasks', query: { task: row.issue_id } })"
+              >{{ codeLabel(row.task_code) }} · {{ row.task_name }}</el-link
+            >
+          </div>
+          <p v-if="row.state !== 'IGNORED'">
+            {{
+              row.reason ||
+              (row.state === 'QUEUED' && row.lookup_state && row.lookup_state !== 'PENDING'
+                ? '后台处理 · ' + row.lookup_state
+                : '')
+            }}
+          </p>
+        </template></el-table-column
+      >
+      <el-table-column label="操作" width="160">
+        <template #default="{ row }">
+          <template v-if="row.state === 'PENDING' && !manage">
+            <el-button type="primary" link @click="choose(row)">关联任务</el-button>
+            <el-button text @click="update(row, 'IGNORE')">忽略</el-button>
+          </template>
+          <el-button v-if="row.state === 'LINKED'" link type="primary" @click="choose(row)">更正关联</el-button>
+          <el-button v-if="row.state === 'IGNORED' && !manage" link @click="update(row, 'RESTORE')">恢复</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+    <el-dialog
+      :model-value="!!selected"
+      @close="selected = null"
+      title="关联工作任务"
+      width="min(520px,94vw)"
+      append-to-body>
+      <template v-if="selected">
+        <p>
+          {{
+            selected.batch ? '将选中的 ' + selected.batch.length + ' 条提交关联到同一任务' : selected.commit?.message
+          }}
+        </p>
+        <p>仅可关联作者有执行权限的未开始或执行中任务。不会自动变更任务阶段。</p>
+        <el-select v-model="target" filterable placeholder="搜索任务编号或名称" style="width: 100%">
+          <el-option
+            v-for="t in data.tasks"
+            :key="t.id"
+            :value="t.id"
+            :disabled="t.id === selected.issue_id"
+            :label="codeLabel(t.code) + ' · ' + t.name" />
+        </el-select>
+        <el-input
+          v-if="selected.issue_id"
+          v-model="reason"
+          maxlength="200"
+          placeholder="请填写更正原因，已提测的记录不可覆盖"
+          style="margin-top: 14px" />
+      </template>
+      <template #footer
+        ><el-button :disabled="busy" @click="selected = null">取消</el-button>
+        <el-button
+          type="primary"
+          :disabled="!target || (selected?.issue_id && !reason.trim())"
+          :loading="busy"
+          @click="update(selected, 'LINK')"
+          >确认关联</el-button
+        >
+      </template>
+    </el-dialog>
+  </Page>
+</template>
+<style scoped>
+.delivery-tools {
+  justify-content: flex-start;
+  margin-bottom: 18px;
+}
+.delivery-tools .el-input {
+  flex: 1 1 230px;
+}
+small {
+  color: var(--el-text-color-secondary);
+}
+a {
+  color: var(--el-color-primary);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+</style>

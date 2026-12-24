@@ -22,8 +22,12 @@ const routes = [
           // V3：进入项目按角色跳到首页（项目经理、产品经理到总览，其他正式成员到我的任务，访客到看板）
           { path: '', name: 'ProjectLayout', component: () => import('@/v3/Home.vue') },
           { path: 'overview', name: 'Overview', component: () => import('@/v3/Overview.vue') },
+          { path: 'github', name: 'GitHubInbox', component: () => import('@/v3/GitHubInbox.vue') },
           { path: 'my', name: 'MyWork', component: () => import('@/v3/MyWork.vue') },
           { path: 'board', name: 'TaskBoard', component: () => import('@/v3/Board.vue') },
+          { path: 'discussions/:topicId?', name: 'Discussions', component: () => import('@/v3/Discussions.vue') },
+          { path: 'outputs', name: 'Outputs', component: () => import('@/v3/OutputSummary.vue') },
+          { path: 'cases', name: 'ProjectCases', component: () => import('@/v3/ProjectCases.vue') },
           { path: 'tasks', name: 'Tasks', component: () => import('@/v3/TaskList.vue') },
           { path: 'requirements', name: 'Requirements', component: () => import('@/v3/ReqList.vue') },
           { path: 'requirements/:reqId', name: 'RequirementDetail', component: () => import('@/v3/ReqDetail.vue') },
@@ -42,7 +46,7 @@ const routes = [
           { path: 'issues', name: 'IssueList', redirect: toProject('Tasks') },
           { path: 'workbench', name: 'Workbench', redirect: toProject('MyWork') },
           { path: 'work/:mode', name: 'DeliveryWork', redirect: toProject('MyWork') },
-          { path: 'test/:rest(.*)*', name: 'TestRetired', redirect: toProject('Tasks', () => ({ view: 'cases' })) },
+          { path: 'test/:rest(.*)*', name: 'TestRetired', redirect: toProject('ProjectCases') },
           { path: 'backlog', name: 'Backlog', redirect: toProject('ProjectLayout') },
           { path: 'metrics', name: 'DeliveryMetrics', redirect: toProject('Overview') },
           { path: 'workflow', name: 'DeliveryWorkflow', redirect: toProject('TaskBoard') },
@@ -113,6 +117,11 @@ const router = createRouter({
 })
 
 router.beforeEach((to, from, next) => {
+  if (to.name === 'Tasks' && ['cases', 'outputs'].includes(to.query.view)) {
+    const query = { ...to.query }
+    delete query.view
+    return next({ name: to.query.view === 'cases' ? 'ProjectCases' : 'Outputs', params: to.params, query, hash: to.hash, replace: true })
+  }
   let user = store.get('user')
   const publicRoutes = ['Homepage', 'OpenSource', 'Login', 'OauthLoginCallback', 'Register', 'DocView']
   if (!publicRoutes.includes(to.name) && !user) {
