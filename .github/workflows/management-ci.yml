@@ -1,0 +1,87 @@
+name: Management CI
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: management-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TZ: Asia/Shanghai
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+          MYSQL_DATABASE: delivery_ci
+          MYSQL_USER: delivery
+          MYSQL_PASSWORD: ci-only
+          TZ: Asia/Shanghai
+        ports:
+          - 127.0.0.1:13306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s --health-timeout=3s --health-retries=30
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 127.0.0.1:16379:6379
+        options: >-
+          --health-cmd="redis-cli ping" --health-interval=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check scripts and run unit tests
+        run: |
+          for file in scripts/*.sh deploy/*.sh deploy/edge/*.sh; do bash -n "$file"; done
+          npm ci --no-audit --no-fund
+          npm test
+      - name: Build and test Java services
+        run: |
+          mvn -B -ntp -f gsf-core-service/pom.xml clean install -Dmaven.test.skip=false
+          mvn -B -ntp -f gogoscrum-rest-service/pom.xml clean verify -Pdocker -Dmaven.test.skip=false
+      - name: Run isolated API regression against the production build
+        run: bash deploy/edge/test-ci.sh
+      - name: Build member and admin sites
+        run: |
+          for app in gogoscrum-web-client gogoscrum-web-admin; do
+            npm ci --prefix "$app" --no-audit --no-fund
+            npm run build --prefix "$app" -- --mode docker
+          done
+      - name: Verify release bundle
+        run: |
+          bash deploy/edge/package.sh
+          cd ".local/edge/$GITHUB_SHA"
+          sha256sum -c artifacts.sha256
+          test "$(tar -xOzf artifacts.tgz REVISION)" = "$GITHUB_SHA"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: github.event_name == 'push'
+        with:
+          name: management-${{ github.sha }}
+          path: |
+            .local/edge/${{ github.sha }}/artifacts.tgz
+            .local/edge/${{ github.sha }}/artifacts.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
