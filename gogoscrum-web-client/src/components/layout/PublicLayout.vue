@@ -1,8 +1,8 @@
 <template>
   <el-container class="public-layout-container">
     <el-header class="header">
-      <router-link :to="{ name: 'Homepage' }" class="logo-container">
-        <img src="/src/assets/images/logo-black.png" class="logo" />
+      <router-link v-if="!['Login', 'Register'].includes($route.name)" :to="{ name: 'Homepage' }" class="logo-container">
+        <img src="/idm-lab.svg" class="logo idm-logo" alt="IDM · Intelligent Decision-Making Laboratory" />
       </router-link>
       <div class="links-container">
         <!-- <a
@@ -36,7 +36,17 @@
       <router-view />
     </el-main>
     <el-footer class="footer">
-      <div class="copy-right-row">
+      <div v-if="$route.name === 'Login'" class="copy-right-row idm-footer">
+        <img src="/idm-lab.svg" height="24" alt="IDM" />
+        <span>版权所有 © IDM实验室</span>
+        <el-popover placement="top" :width="300" trigger="click">
+          <template #reference><button type="button">开源致谢</button></template>
+          <img src="@/assets/images/logo-black.png" height="16" alt="GoGoScrum" />
+          <p>{{ $t('homepage.footer.company') }}</p>
+        </el-popover>
+      </div>
+      <div v-else class="copy-right-row">
+        <img src="@/assets/images/logo-black.png" class="upstream-logo" alt="GoGoScrum" />
         <span>{{ $t('homepage.footer.company') }}</span>
 
         <el-popover v-if="lang === 'cn'" placement="top" width="600">
@@ -87,6 +97,7 @@ export default {
 <style lang="less" scoped>
 .public-layout-container {
   .header {
+    height: auto;
     min-height: 60px;
     display: flex;
     justify-content: space-between;
@@ -107,6 +118,7 @@ export default {
     }
 
     .links-container {
+      margin-left: auto;
       display: flex;
       align-items: center;
       align-content: center;
@@ -146,6 +158,7 @@ export default {
   }
 
   .footer {
+    padding: 0 8px;
     justify-content: center;
     text-align: center;
     font-size: 12px;
@@ -154,8 +167,29 @@ export default {
     margin: 10px 0;
     height: unset;
 
+    .idm-footer {
+      gap: 12px;
+      color: #787d89;
+      font-weight: normal;
+      button {
+        border: 0;
+        padding: 0;
+        background: transparent;
+        color: inherit;
+        font-size: inherit;
+        cursor: pointer;
+      }
+    }
+    .upstream-logo {
+      width: auto;
+      height: 14px;
+      margin: 0 10px;
+    }
+
     .copy-right-row {
       display: flex;
+      flex-wrap: wrap;
+      row-gap: 6px;
       align-items: center;
       justify-content: center;
     }

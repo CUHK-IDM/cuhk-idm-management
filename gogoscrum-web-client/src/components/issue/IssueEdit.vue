@@ -46,6 +46,7 @@
         class="light-form">
         <el-form-item prop="name" label-width="0">
           <el-input
+            v-if="!editIssueId || actions.canEdit"
             v-model="editIssue.name"
             ref="issueNameInput"
             :placeholder="$t('issueEdit.namePlaceholder')"
@@ -54,9 +55,11 @@
             type="textarea"
             resize="none"
             class="issue-title-input"></el-input>
+          <strong v-else>{{ editIssue.name }}</strong>
         </el-form-item>
         <el-form-item :label="$t('issueEdit.remark')" prop="description" class="desc-row">
-          <div v-if="editIssue.description?.length && !editingDesc" class="flex relative">
+          <div v-if="editIssueId && !actions.canEdit">{{ editIssue.description || '—' }}</div>
+          <div v-else-if="editIssue.description?.length && !editingDesc" class="flex relative">
             <vue-markdown
               :options="{ html: false, linkify: true, breaks: true }"
               :source="editIssue.description"
@@ -84,12 +87,13 @@
         </el-form-item>
         <el-row>
           <el-col :xs="24" :sm="12"><el-form-item label="负责人">
-          <member-selector v-model="editIssue.owner" :members="project.projectMembers" clearable placeholder="待分配" :disabled="['TEST','DONE'].includes(editIssue.issueGroup?.stage)" /></el-form-item></el-col>
-          <el-col :xs="24" :sm="12"><el-form-item label="优先级"><priority-selector v-model="editIssue.priority"/></el-form-item></el-col>
-          <el-col :xs="24" :sm="12"><el-form-item label="所属迭代"><el-select v-model="editIssue.sprint" value-key="id" placeholder="未排期" :disabled="!!editIssue.id&&editIssue.issueGroup?.stage!=='TODO'"><el-option v-for="s in project.sprints" :key="s.id" :label="s.backlog?'未排期':s.name" :value="s"/></el-select></el-form-item></el-col>
+          <span v-if="editIssueId && !actions.canAssign">{{ editIssue.owner?.nickname || '待分配' }}</span>
+            <member-selector v-else v-model="editIssue.owner" :members="project.projectMembers?.filter(m=>m.role!=='GUEST')" clearable placeholder="待分配" :disabled="['TEST','DONE'].includes(editIssue.issueGroup?.stage)" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="优先级"><span v-if="editIssueId && !actions.canEdit">{{ editIssue.priority }}</span><priority-selector v-else v-model="editIssue.priority"/></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="所属迭代"><span v-if="editIssueId && !actions.canEdit">{{ editIssue.sprint?.name }}</span><el-select v-else v-model="editIssue.sprint" value-key="id" placeholder="未排期" :disabled="!!editIssue.id&&editIssue.issueGroup?.stage!=='TODO'"><el-option v-for="s in project.sprints" :key="s.id" :label="s.backlog?'未排期':s.name" :value="s"/></el-select></el-form-item></el-col>
           <el-col :xs="24" :sm="12" v-if="editIssue.id"><el-form-item label="当前进度"><el-tag>{{editIssue.issueGroup?.label}}</el-tag></el-form-item></el-col>
         </el-row>
-        <DeliveryPanel v-if="editIssue.type&&editIssue.type!=='REQUIREMENT'" :item="editIssue" :key="editIssue.id||'new'" :projectId="projectId" :dirty="originalFields!==null && draftFields!==originalFields" :initial-action="initialAction" @changed="syncDelivery"/>
+        <DeliveryPanel :actions="actions" v-if="editIssue.type&&editIssue.type!=='REQUIREMENT'" :item="editIssue" :key="editIssue.id||'new'" :projectId="projectId" :dirty="originalFields!==null && draftFields!==originalFields" :initial-action="initialAction" @changed="syncDelivery"/>
         <details class="more-fields">
         <summary style="margin:12px 0 20px;cursor:pointer;color:var(--el-color-primary)">更多信息</summary>
         <el-row>
@@ -97,6 +101,7 @@
           <el-col :xs="24" :sm="12">
             <el-form-item :label="$t('issueEdit.dueTime')">
               <el-date-picker
+                :disabled="!!editIssueId && !actions.canEdit"
                 v-model="editIssue.dueTime"
                 type="datetime"
                 :placeholder="$t('issueEdit.dueTimePlaceholder')"
@@ -440,7 +445,7 @@
       </el-form>
       <template #footer>
         <el-button
-          v-if="editIssueId"
+          v-if="editIssueId && actions.canDelete"
           :loading="deleting"
           type="danger"
           icon="Delete"
@@ -453,7 +458,7 @@
         </el-button>
         <el-button size="default" class="no-border" @click="dialogVisible = false">{{ $t('common.cancel') }}</el-button>
         <el-button
-          :disabled="!project.isDeveloper || loading || (!!editIssueId && !editIssue.id)"
+          :disabled="(!!editIssueId && !actions.canProgress) || !project.isDeveloper || loading || (!!editIssueId && !editIssue.id)"
           :loading="saving"
           size="default"
           type="primary"
@@ -491,6 +496,7 @@
 </template>
 
 <script>
+import { get } from '@/api/http'
 import DeliveryPanel from '@/delivery/Panel.vue'
 import { fileApi } from '@/api/file.js'
 import { issueApi } from '@/api/issue.js'
@@ -555,6 +561,8 @@ export default {
   },
   data() {
     return {
+      actions: {},
+      previousOwner: null,
       originalFields: null,
       isInMobile: utils.isInMobile(),
       currentUser: {},
@@ -624,7 +632,7 @@ export default {
     draftFields() {
       const i=this.editIssue
       return JSON.stringify([i.name,i.description,i.owner?.id,i.sprint?.id,i.priority,i.teamId,i.requirementId,
-        i.severity,i.affectedVersion,i.bugDetails,i.testCase?.id,i.testPlan?.id,i.dueTime,i.componentId,
+        i.severity,i.affectedVersion,i.bugDetails,i.testCase?.id,i.testPlan?.id,i.dueTime,i.plannedStart,i.verifyMode,i.reviewUserId,i.componentId,
         i.tags?.map(t=>t.id),i.files?.map(f=>f.id)])
     },
     dialogWidth() {
@@ -665,7 +673,9 @@ export default {
     },
     loadIssue() {
       this.loading = true
-      return issueApi.getById(this.editIssueId).then((res) => {
+      return Promise.all([issueApi.getById(this.editIssueId), get('/api/issues/' + this.editIssueId + '/actions')]).then(([res, permissions]) => {
+        this.actions = permissions.data
+        this.previousOwner = res.data.owner?.id
         this.editIssue = this.formatIssue(res.data)
         this.originalFields=this.draftFields
         this.linkedIssues = (this.editIssue.linkToIssues||[]).concat(this.editIssue.linkedByIssues||[])
@@ -684,7 +694,7 @@ export default {
           this.project = res.data
           this.issueGroups = this.project.issueGroups
           let projectMember = this.project.projectMembers.filter((member) => member.user.id == this.currentUser.id)[0]
-          if (projectMember.role == 'OWNER' || projectMember.role == 'DEVELOPER') {
+          if (['OWNER','MANAGER','DEVELOPER'].includes(projectMember.role)) {
             this.project.isDeveloper = true
           }
         })
@@ -697,7 +707,7 @@ export default {
         })
       })
     },
-    async syncDelivery() {
+    async syncDelivery(keepOpen) {
       const ticket = this.editIssue
       const { data } = await issueApi.getById(ticket.id)
       if (ticket !== this.editIssue) return
@@ -708,6 +718,7 @@ export default {
       // Refresh only the workflow fields, preserving the current text draft.
       for (const key of ['issueGroup', 'revision', 'completedTime', 'stageSince']) ticket[key] = data[key]
       window.dispatchEvent(new Event('delivery-updated'))
+      if(keepOpen===true){this.loadIssue();return}
       this.dialogVisible=false
     },
     refreshIssue() {
@@ -896,7 +907,14 @@ export default {
           // Cancelled, do nothing
         })
     },
-    saveIssue() {
+    async saveIssue() {
+      if (this.actions.tiered && this.previousOwner !== this.editIssue.owner?.id) {
+        const answer = await ElMessageBox.prompt('请填写分配或改派原因', '变更负责人', {
+          inputValidator: value => !!value?.trim() && value.trim().length <= 500 || '请填写 1 到 500 字的原因'
+        }).catch(() => null)
+        if (!answer) return
+        this.editIssue.reason = answer.value.trim()
+      }
       if (this.showCommentInput && this.editingComment && this.commentContent) {
         this.saving = true
         this.saveComment()

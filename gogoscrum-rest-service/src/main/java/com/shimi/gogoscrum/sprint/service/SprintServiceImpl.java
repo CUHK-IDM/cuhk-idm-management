@@ -40,6 +40,14 @@ public class SprintServiceImpl extends BaseServiceImpl<Sprint, SprintFilter> imp
     @Autowired private org.springframework.jdbc.core.JdbcTemplate boardDb;
     @Autowired
     private IssueRepository issueRepository;
+    @Autowired @Lazy private com.shimi.gogoscrum.delivery.Access access;
+
+    /** V3：迭代计划只由项目经理维护（关闭角色限制时为全部正式成员）。 */
+    private void managesSprints(Sprint sprint) {
+        if (Boolean.TRUE.equals(sprint.getBacklog())) return;
+        var w = access.formal(sprint.getProject().getId());
+        com.shimi.gogoscrum.delivery.Delivery.allow(access.managesSprints(w));
+    }
     @Autowired
     private SprintIssueCountRepository sprintIssueCountRepository;
     @Autowired
@@ -90,6 +98,7 @@ public class SprintServiceImpl extends BaseServiceImpl<Sprint, SprintFilter> imp
     @Override
     protected void beforeCreate(Sprint sprint) {
         ProjectMemberUtils.checkDeveloper(projectService.get(sprint.getProject().getId()), getCurrentUser());
+        managesSprints(sprint);
         this.validate(sprint);
     }
 
@@ -107,34 +116,11 @@ public class SprintServiceImpl extends BaseServiceImpl<Sprint, SprintFilter> imp
     @Override
     protected void beforeDelete(Sprint sprint) {
         ProjectMemberUtils.checkDeveloper(projectService.get(sprint.getProject().getId()), getCurrentUser());
-
-        Long currentUserId = getCurrentUser().getId();
-        Long projectOwnerId = sprint.getProject().getOwner().getId();
-        Long sprintCreatorId = sprint.getCreatedBy().getId();
-
-        if (!projectOwnerId.equals(currentUserId) && !sprintCreatorId.equals(currentUserId)) {
-            throw new NoPermissionException("Only project owner or sprint creator can delete a sprint.");
-        } else if (Boolean.TRUE.equals(sprint.getBacklog())) {
+        if (Boolean.TRUE.equals(sprint.getBacklog()))
             throw new BaseServiceException("backlogCannotBeDeleted", "Project backlog cannot be deleted.", HttpStatus.PRECONDITION_FAILED);
-        } else {
-            Project project = sprint.getProject();
-            Sprint backlogSprint = project.getBacklogSprint();
-
-            if (backlogSprint == null) {
-                backlogSprint = this.createBacklog(project);
-            }
-
-            List<Issue> issues = sprint.getIssues();
-
-            if(issues.stream().anyMatch(i->i.getType()==com.shimi.gogoscrum.issue.model.IssueType.REQUIREMENT || !"TODO".equals(i.getIssueGroup().getStage())))
-                throw new BaseServiceException("sprintHasWork","请先处理已排期需求和已开始的工作", HttpStatus.UNPROCESSABLE_ENTITY);
-            for (Issue issue : issues) {
-                issue.setSprint(backlogSprint);
-            }
-
-            issueRepository.saveAll(issues);
-            log.debug("{} issues moved into project Backlog: {}", issues.size(), backlogSprint);
-        }
+        managesSprints(sprint);
+        if (!sprint.getIssues().isEmpty())
+            throw new BaseServiceException("sprintHasWork", "迭代中还有需求或任务，只能删除空迭代", HttpStatus.UNPROCESSABLE_ENTITY);
     }
 
     @Override
@@ -153,6 +139,7 @@ public class SprintServiceImpl extends BaseServiceImpl<Sprint, SprintFilter> imp
     @Override
     protected void beforeUpdate(Long id, Sprint existingEntity, Sprint newEntity) {
         ProjectMemberUtils.checkDeveloper(projectService.get(existingEntity.getProject().getId()), getCurrentUser());
+        managesSprints(existingEntity);
         this.validate(newEntity);
     }
 

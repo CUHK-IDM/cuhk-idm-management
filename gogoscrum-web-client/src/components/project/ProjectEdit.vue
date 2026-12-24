@@ -22,6 +22,7 @@
             {{ $t('editProject.codeTips') }}
           </div>
         </el-form-item>
+        <el-form-item v-if="!currentProject.id" label="模板"><el-radio-group :model-value="currentProject.templateType||'SPRINT'" @change="v=>currentProject.templateType=v"><el-radio value="SPRINT">敏捷迭代</el-radio><el-radio value="PHASE_GATE">阶段制 · 预建八个阶段</el-radio></el-radio-group></el-form-item>
       </el-form>
       <template #footer>
         <el-button

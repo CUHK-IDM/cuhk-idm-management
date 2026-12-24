@@ -18,7 +18,7 @@ public class Delivery {
   }
 
   public static final List<String> STAGES = List.of("TODO", "DEV", "TEST", "DONE");
-  public static final List<String> NAMES = List.of("待开始", "处理中", "测试中", "已完成");
+  public static final List<String> NAMES = List.of("未开始", "执行中", "测试", "已归档");
   public static final List<String> DUTIES = List.of("PRODUCT", "DEV", "QA", "RELEASE");
 
   public static BaseServiceException conflict() {
@@ -81,7 +81,43 @@ public class Delivery {
   }
 
   public boolean canWrite(long p, long user) {
-    return List.of("OWNER", "DEVELOPER").contains(role(p, user));
+    return List.of("OWNER", "MANAGER", "DEVELOPER").contains(role(p, user));
+  }
+
+  public boolean tiered(long p) {
+    return Boolean.TRUE.equals(db.queryForObject(
+        "SELECT tiered_permission FROM project WHERE id=?", Boolean.class, p));
+  }
+
+  public boolean manages(long p, long teamId) {
+    return managesIssue(p, teamId);
+  }
+
+  public boolean managesIssue(long p, Long teamId) {
+    String role = role(p, uid());
+    if ("OWNER".equals(role)) return true;
+    return teamId != null && "MANAGER".equals(role) && any("""
+        SELECT 1 FROM project_member m JOIN project_member_scope s ON s.member_id=m.id
+        JOIN project_team t ON t.id=s.team_id AND t.project_id=m.project_id
+        WHERE m.project_id=? AND m.user_id=? AND s.team_id=?
+        """, p, uid(), teamId);
+  }
+
+  public static Long nullableId(Object value) {
+    return value == null ? null : num(value);
+  }
+
+  public Long mainTeam(long p, Long user) {
+    if (user == null) return null;
+    return db.queryForList("""
+        SELECT tm.team_id FROM project_team_member tm JOIN project_team t ON t.id=tm.team_id
+        WHERE tm.user_id=? AND t.project_id=? AND tm.is_main=1 LIMIT 1
+        """, Long.class, user, p).stream().findFirst().orElse(null);
+  }
+
+  public static void unchanged(Object before, Object after, String field) {
+    if (!Objects.equals(before, after))
+      throw new BaseServiceException("deliveryDenied", "无权修改字段：" + field, HttpStatus.FORBIDDEN);
   }
 
   public void write(long p) {
@@ -122,7 +158,10 @@ public class Delivery {
   }
 
   public void signal(long p, String type, long id) {
-    long actor = uid();
+    signalAs(p,type,id,uid());
+  }
+
+  void signalAs(long p, String type, long id, long actor) {
     Runnable r =
         () -> com.shimi.gogoscrum.socket.WebSocketServer.deliveryEvent(this, p, actor, type, id);
     if (org.springframework.transaction.support.TransactionSynchronizationManager
@@ -137,24 +176,6 @@ public class Delivery {
     else r.run();
   }
 
-  public boolean ready(long id) {
-    return any("SELECT 1 FROM issue WHERE requirement_id=? AND type='TASK'", id)
-        && !any("SELECT 1 FROM issue WHERE requirement_id=? AND completed_time IS NULL", id)
-        && !blockedByBug(id);
-  }
-
-  public boolean blockedByBug(long id) {
-    return any(
-        """
-SELECT 1 FROM issue_link l JOIN issue i ON i.id=IF(l.issue_id=?,l.linked_issue_id,l.issue_id)
-WHERE (l.issue_id=? OR l.linked_issue_id=?) AND i.type='BUG' AND i.severity='BLOCKER'
-AND i.completed_time IS NULL
-""",
-        id,
-        id,
-        id);
-  }
-
   public void invalidate(long id) {
     db.update(
         """
@@ -163,91 +184,6 @@ SET v.state='PLANNED', v.approved_by=NULL, v.revision=v.revision+1
 WHERE l.issue_id=? AND v.state IN ('READY','PLANNED') AND (v.approved_by IS NOT NULL OR v.state='READY')
 """,
         id);
-  }
-
-  public void refreshParent(Long id, boolean changed) {
-    if (id == null) return;
-    var row =
-        one(
-            "SELECT requirement_status FROM issue WHERE id=? AND type='REQUIREMENT' FOR UPDATE",
-            id);
-    String status = "" + row.get("requirement_status");
-    if (status.equals("UNPLANNED")) return;
-    boolean complete = ready(id);
-    if (!changed && status.equals("ACCEPTED") && !blockedByBug(id)) return;
-    String next = complete ? "PENDING" : "ACTIVE";
-    if (!changed && next.equals(status)) return;
-    db.update(
-        "UPDATE issue SET"
-            + " requirement_status=?,completed_time=NULL,revision=revision+1,updated_time=NOW()"
-            + " WHERE id=?",
-        next,
-        id);
-    invalidate(id);
-  }
-
-  public void refreshLinks(long id) {
-    for (long parent :
-        db.queryForList(
-            """
-SELECT r.id FROM issue_link l JOIN issue r ON r.id=IF(l.issue_id=?,l.linked_issue_id,l.issue_id)
-WHERE (l.issue_id=? OR l.linked_issue_id=?) AND r.type='REQUIREMENT'
-""",
-            Long.class,
-            id,
-            id,
-            id)) refreshParent(parent, false);
-  }
-
-  // Delivery actions hold the ticket row lock and update the card and its evidence in one
-  // transaction.
-  public void transition(long id, long p, String from, String to, String note) {
-    var i =
-        one(
-            "SELECT sprint_id,requirement_id FROM issue WHERE id=? AND project_id=? FOR UPDATE",
-            id,
-            p);
-    if (!"DEV".equals(to))
-      require(
-          !any("SELECT 1 FROM issue_blocker WHERE issue_id=? AND closed_at IS NULL", id), "请先解除阻塞");
-    if ("DEV".equals(to)) {
-      db.update(
-          "UPDATE issue_delivery SET"
-              + " round_no=round_no+1,submitter=NULL,build_no=NULL,self_test=NULL,artifact=NULL,checks_passed=NULL,submitted_at=NULL"
-              + " WHERE issue_id=?",
-          id);
-      invalidate(id);
-    }
-    int n =
-        db.update(
-            """
-UPDATE issue i JOIN issue_group g ON g.id=i.issue_group_id JOIN issue_group t ON t.project_id=i.project_id AND t.stage=?
-SET i.issue_group_id=t.id,i.stage_since=NOW(),i.revision=i.revision+1,i.completed_time=IF(?='DONE',NOW(),NULL),
-i.updated_time=NOW(),i.updated_by_user_id=? WHERE i.id=? AND g.stage=? AND i.type<>'REQUIREMENT'
-""",
-            to,
-            to,
-            uid(),
-            id,
-            from);
-    if (n != 1) throw conflict();
-    int delta = ("DONE".equals(to) ? 1 : 0) - ("DONE".equals(from) ? 1 : 0);
-    if (delta != 0)
-      db.update(
-          "UPDATE sprint SET done_issue_count=GREATEST(0,done_issue_count+?) WHERE id=?",
-          delta,
-          i.get("sprint_id"));
-    db.update(
-        "INSERT INTO issue_stage_history(issue_id,actor,old_stage,new_stage,note)"
-            + " VALUES(?,?,?,?,?)",
-        id,
-        uid(),
-        from,
-        to,
-        note);
-    if (i.get("requirement_id") != null) refreshParent(num(i.get("requirement_id")), true);
-    refreshLinks(id);
-    signal(p, "ISSUE", id);
   }
 
   void folders(long p, long user) {

@@ -104,6 +104,9 @@
                   <el-dropdown-item icon="Edit" @click.stop="editSprint(scope.row)">
                     {{ $t('common.edit') }}</el-dropdown-item
                   >
+                  <el-dropdown-item icon="CircleCheck" :disabled="scope.row.status === 'DONE'" @click.stop="closing = scope.row">
+                    结束迭代</el-dropdown-item
+                  >
                   <el-dropdown-item
                     icon="Delete"
                     :disabled="scope.row.backlog"
@@ -131,6 +134,7 @@
       @sprintFormClosed="sprintFormClosed"
       @sprintSaved="sprintSaved"
       @sprintDeleted="sprintDeleted"></sprint-edit>
+    <sprint-close :sprint="closing" @close="closing = null" @done="closing = null; loadProject()" />
   </div>
 </template>
 
@@ -141,6 +145,7 @@ import utils from '@/utils/util.js'
 import SprintEdit from '@/components/sprint/SprintEdit.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import ColumnSelector from '@/components/common/ColumnSelector.vue'
+import SprintClose from '@/v3/SprintClose.vue'
 import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -149,7 +154,8 @@ export default {
   components: {
     SprintEdit,
     StatusTag,
-    ColumnSelector
+    ColumnSelector,
+    SprintClose
   },
   data() {
     const availableColumns = [
@@ -169,6 +175,7 @@ export default {
       sprints: [],
       loading: false,
       editingSprint: null,
+      closing: null,
       isInMobile: utils.isInMobile(),
       columns: this.$store.get('sprintListColumns') || defaultColumns,
       availableColumns
@@ -191,7 +198,7 @@ export default {
 
           let currentUser = this.$store.get('user')
           let projectMember = this.project.projectMembers.filter((member) => member.user.id == currentUser.id)[0]
-          if (projectMember.role == 'OWNER' || projectMember.role == 'DEVELOPER') {
+          if (['OWNER','MANAGER','DEVELOPER'].includes(projectMember.role)) {
             this.project.isDeveloper = true
           }
           // Refresh the cached project in the store
@@ -235,10 +242,7 @@ export default {
       }
     },
     goBoard(row) {
-      this.$router.push({
-        name: 'Board',
-        params: { projectId: this.projectId, sprintId: row.id }
-      })
+      this.$router.push({ name: 'TaskBoard', params: { projectId: this.projectId }, query: { sprint: row.id } })
     },
     newSprint() {
       this.editingSprint = {}

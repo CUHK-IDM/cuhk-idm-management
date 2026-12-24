@@ -40,13 +40,18 @@ public class SessionGuard extends OncePerRequestFilter {
       }
       if (path.startsWith("/websocket/")) {
         String[] ids = path.split("/");
-        if (ids.length != 4
-            || !d.any(
-                "SELECT 1 FROM project_member m JOIN sprint s ON s.project_id=m.project_id WHERE"
-                    + " m.project_id=? AND s.id=? AND m.user_id=?",
-                ids[2],
-                ids[3],
-                user.getId())) {
+        // sprintId=0 表示连接整个项目（看板/通知），只校验项目成员；其余校验迭代归属。
+        long sprintId = Long.parseLong(ids[3]);
+        boolean allowed =
+            sprintId == 0
+                ? d.any(
+                    "SELECT 1 FROM project_member WHERE project_id=? AND user_id=?",
+                    ids[2], user.getId())
+                : d.any(
+                    "SELECT 1 FROM project_member m JOIN sprint s ON s.project_id=m.project_id WHERE"
+                        + " m.project_id=? AND s.id=? AND m.user_id=?",
+                    ids[2], ids[3], user.getId());
+        if (ids.length != 4 || !allowed) {
           res.setStatus(403);
           return;
         }

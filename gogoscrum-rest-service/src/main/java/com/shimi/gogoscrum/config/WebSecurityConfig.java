@@ -54,8 +54,8 @@ public class WebSecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,com.shimi.gogoscrum.delivery.Delivery delivery) throws Exception {
-        String[] csrfIgnores = {"/files/upload"};
-        String[] publicApis = {"/swagger-ui/**", "/v3/api-docs/**", "/health", "/csrf", "/users/register", "/users/login",
+        String[] csrfIgnores = {"/files/upload", "/hooks/github/*"};
+        String[] publicApis = {"/hooks/github/*", "/swagger-ui/**", "/v3/api-docs/**", "/health", "/csrf", "/users/register", "/users/login",
                 "/users/oauth/**", "/docs/view/**", "/settings/signup"};
         http
                 .cors(cors -> cors

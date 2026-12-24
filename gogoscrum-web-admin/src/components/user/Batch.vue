@@ -10,7 +10,11 @@ const open = ref(false),
   rows = ref([]),
   result = ref([]),
   busy = ref(false)
-const sample = '用户名,姓名,小组,项目角色\ndev01,张三,研发一组,项目成员\nqa01,李四,公共支持组,项目成员'
+const sample = '用户名,姓名,小组,项目角色\ndev01,张三,研发一组,开发\nqa01,李四,公共支持组,测试\npd01,王五,,产品经理、开发'
+// 项目角色可填多个，用顿号、逗号或分号分隔；「项目成员」按开发处理。项目经理和组长请在项目「成员与小组」中设置。
+const ROLES = { 产品经理: 'PRODUCT', 开发: 'DEV', 测试: 'TEST', 访客: 'GUEST', 项目成员: 'DEV' }
+const NAMES = { PRODUCT: '产品经理', DEV: '开发', TEST: '测试', GUEST: '访客' }
+const parseRoles = (v) => [...new Set((v || '').split(/[、，,;；|\s]+/).filter(Boolean).map((x) => ROLES[x] || '?'))]
 function closeDialog() {
   open.value = false
   result.value = []
@@ -37,16 +41,21 @@ async function pick(e) {
     ElMessage.error('请使用 UTF-8 编码的模板，检查表头与列数')
     return
   }
-  if (parsed.data.some((r) => !['', '项目成员', '访客'].includes(r.项目角色?.trim() || ''))) {
+  const bad = parsed.data.find((r) => {
+    const roles = parseRoles(r.项目角色)
+    return roles.includes('?') || (roles.includes('GUEST') && roles.length > 1)
+  })
+  if (bad) {
     rows.value = []
-    ElMessage.error('项目角色请填写项目成员或访客')
+    ElMessage.error('「' + (bad.用户名 || '') + '」的项目角色有误：可填产品经理、开发、测试或访客，访客不能与其他角色同时填写')
     return
   }
   rows.value = parsed.data.map((r) => ({
     username: r.用户名.trim(),
     nickname: r.姓名.trim(),
     team: r.小组?.trim(),
-    role: r.项目角色?.trim() === '访客' ? 'GUEST' : 'DEVELOPER'
+    role: parseRoles(r.项目角色).includes('GUEST') ? 'GUEST' : 'DEVELOPER',
+    roles: parseRoles(r.项目角色).length ? parseRoles(r.项目角色) : ['DEV']
   }))
 }
 async function save() {
@@ -70,8 +79,8 @@ async function save() {
     width="min(720px,94vw)"
     :close-on-click-modal="false">
     <template v-if="!result.length"
-      ><p>请上传 UTF-8 CSV 文件。选择项目后会同时加入指定小组，需要项目负责人权限。</p>
-      <el-select clearable v-model="project" placeholder="只建账号，暂不加入项目"
+      ><p>请上传 UTF-8 CSV 文件。选择项目后会同时加入指定小组并设置项目角色（产品经理、开发、测试或访客，可多选），需要该项目的项目经理权限。项目经理和组长请导入后在项目「成员与小组」中设置。</p>
+      <el-select clearable v-model="project" placeholder="只建账号，暂不加入项目" aria-label="加入项目"
         ><el-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name"
       /></el-select>
       <p style="margin: 16px 0">
@@ -85,8 +94,8 @@ async function save() {
       <el-table :data="rows" max-height="300"
         ><el-table-column prop="username" label="用户名" /><el-table-column
           prop="nickname"
-          label="姓名" /><el-table-column prop="team" label="小组" /><el-table-column label="项目身份"
-          ><template #default="{ row }">{{ row.role === 'GUEST' ? '访客' : '项目成员' }}</template></el-table-column
+          label="姓名" /><el-table-column prop="team" label="小组" /><el-table-column label="项目角色"
+          ><template #default="{ row }">{{ row.roles.map((r) => NAMES[r]).join('、') }}</template></el-table-column
         ></el-table
       >
     </template>

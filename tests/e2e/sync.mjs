@@ -1,64 +1,80 @@
-import { browser, session, data, web, consoleUrl } from './browser.mjs'
+// 实时同步：一个浏览器修改任务名称，另一个浏览器的看板在提交后推送更新。
+import { browser, session, base, api, seedTask, drawer, restrict } from './browser.mjs'
 import assert from 'node:assert/strict'
-const base = web + '/projects/' + data.pid
+assert.equal(process.env.DELIVERY_FIXTURE, 'isolated')
 try {
+  const pm = await api(0)
+  await restrict(pm, true)
+  const task = await seedTask(pm, '同步检查任务')
   const [a, b] = await Promise.all([session(0), session(3)])
-  const target = base + '/boards/' + data.sid
-  for (const page of [a, b]) {
-    await page.addInitScript(()=>{
-      const Original=window.WebSocket
-      window.WebSocket=class extends Original {
+  for (const page of [a, b])
+    await page.addInitScript(() => {
+      const Original = window.WebSocket
+      window.WebSocket = class extends Original {
         constructor(...args) {
           super(...args)
-          if(this.url.includes('/ws/')) this.addEventListener('open',()=>{window.__deliveryBoardConnected=true})
+          const url = typeof args[0] === 'string' ? args[0] : String(args[0])
+          window.__v3WsAll = (window.__v3WsAll || []).concat(url.split('?')[0])
+          this.addEventListener('open', () => {
+            window.__v3WsUrl = url
+          })
+          this.addEventListener('close', (ev) => {
+            window.__v3WsClose = (window.__v3WsClose || '') + url + ':' + ev.code + ';'
+          })
+          this.addEventListener('message', (e) => {
+            try {
+              const m = JSON.parse(e.data)
+              if (m?.eventType === 'DELIVERY' && m.kind === 'READY') window.__v3Connected = true
+              if (m?.eventType === 'DELIVERY' && m.kind === 'ISSUE') {
+                window.__v3LastRemote = Date.now()
+                window.__v3RemoteCount = (window.__v3RemoteCount || 0) + 1
+              }
+            } catch {}
+          })
         }
       }
     })
-    page.on('websocket', (ws) => {
-      if (!ws.url().includes('/ws/')) return
-      console.log('board socket connected')
-      ws.on('framereceived', () => console.log('board notification'))
-      ws.on('socketerror', (err) => console.warn('socket error', err))
-    })
-  }
-  await Promise.all([a.goto(target), b.goto(target)])
-  await Promise.all([a, b].map((page) => page.locator('.issue-card-body').first().waitFor()))
-  await Promise.all([a,b].map(page=>page.waitForFunction(()=>window.__deliveryBoardConnected===true)))
-  await a.waitForTimeout(400)
-  let title = '确认订单导出范围',
-    now = Date.now().toString().slice(-5)
-  let changed = '确认订单导出范围 · ' + now
-  let card = a.locator('.issue-card-body').filter({ hasText: title }).first()
-  const original = (await card.locator('.issue-name').innerText()).trim()
-  async function rename(oldName, name) {
-    await a.locator('.issue-card-body').filter({ hasText: oldName }).first().click()
-    const input = a.locator('.issue-title-input textarea').first()
-    await input.waitFor()
-    await a.locator('.issue-edit-dialog .header-issue-code').waitFor()
-    assert.equal(await input.inputValue(), oldName)
-    await input.fill(name)
+  await Promise.all([a.goto(base + 'board'), b.goto(base + 'board')])
+  await Promise.all([a, b].map((p) => p.locator('.card').filter({ hasText: '同步检查任务' }).first().waitFor()))
+  // 等待看板 WebSocket 连接建立
+  await b.waitForTimeout(3000)
+  console.log('WS urls a:', await a.evaluate(() => window.__v3WsAll))
+  console.log('WS urls b:', await b.evaluate(() => window.__v3WsAll))
+  console.log('WS connected a:', await a.evaluate(() => window.__v3Connected), 'b:', await b.evaluate(() => window.__v3Connected))
+  console.log('WS close a:', await a.evaluate(() => window.__v3WsClose), 'b:', await b.evaluate(() => window.__v3WsClose))
+  await Promise.all([a, b].map((p) =>
+    p.waitForFunction(() => window.__v3Connected === true, { timeout: 15000 })
+  ))
+  async function rename(from, to) {
+    await a.goto(base + 'board?task=' + task.id)
+    await drawer(a).getByRole('button', { name: '修改信息' }).click()
+    const form = a.locator('.el-dialog').filter({ hasText: '修改工作任务' })
+    const input = form.getByPlaceholder('用动词开头，例如：实现订单导出接口')
+    assert.equal(await input.inputValue(), from)
+    await input.fill(to)
+    const wsBefore = await b.evaluate(() => window.__v3RemoteCount || 0)
     const t = performance.now()
-    const saved=a.waitForResponse(r=>r.request().method()==='PUT' && r.url().endsWith('/issues/'+data.iid))
-    await a.locator('.issue-edit-dialog').getByRole('button', { name: '保存', exact: true }).click()
-    assert.equal((await (await saved).json()).name,name)
-    await b
-      .locator('.issue-name')
-      .filter({ hasText: new RegExp('^' + name + '$') })
-      .first()
-      .waitFor({ timeout: 5000 })
+    const saved = a.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/tasks/' + task.id))
+    await form.getByRole('button', { name: '保存修改' }).click()
+    assert.equal((await (await saved).json()).name, to)
+    // 等待 b 收到 WebSocket 推送（最多 8s）
+    let wsAfter = wsBefore
+    const wsDeadline = Date.now() + 8000
+    while (wsAfter === wsBefore && Date.now() < wsDeadline) {
+      await b.waitForTimeout(200)
+      wsAfter = await b.evaluate(() => window.__v3RemoteCount || 0)
+    }
+    assert(wsAfter > wsBefore, '第二个浏览器未收到任务通知')
+    console.log('WS push received on b:', wsAfter > wsBefore, '(before=' + wsBefore + ' after=' + wsAfter + ')')
+    await b.locator('.card .name').filter({ hasText: new RegExp('^' + to + '$') }).first().waitFor({ timeout: 10000 })
     console.log('update visible on second browser after', Math.round(performance.now() - t), 'ms')
   }
-  await rename(original, changed)
-  await a.waitForTimeout(450)
-  await rename(changed, title)
+  const changed = '同步检查任务 · ' + Date.now().toString().slice(-5)
+  await rename('同步检查任务', changed)
+  await rename(changed, '同步检查任务')
   await b.waitForTimeout(500)
   assert(!(await b.getByText(changed).count()))
-  await a.goto(base + '/releases')
-  await a.getByText('V1.0.0', { exact: true }).first().click()
-  await a.getByText('上线时的交付快照', { exact: false }).first().waitFor()
-  await a.waitForTimeout(500)
-  await a.screenshot({ path: '.local/release-checks.png' })
-  console.log('snapshot visible')
+  console.log('Realtime board sync OK')
 } finally {
   await browser.close()
 }

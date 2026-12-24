@@ -51,10 +51,13 @@ public class WebSocketServer {
     public static void deliveryEvent(com.shimi.gogoscrum.delivery.Delivery d,long project,long actor,String type,long id){
         var sessions=projectSessionPool.get(project);
         if(sessions==null)return;
+        // The principal was authenticated at WebSocket upgrade time; skip only the actor and closed sessions.
+        // A DB epoch check here runs on an async thread outside any datasource context and always returns false.
         for(Session s:sessions){
             if(!s.isOpen() || !(s.getUserPrincipal() instanceof Authentication a) || !(a.getPrincipal() instanceof User u))continue;
-            if(u.getId()==actor || !d.any("SELECT 1 FROM user u JOIN project_member m ON m.user_id=u.id WHERE u.id=? AND m.project_id=? AND u.enabled=1 AND u.session_epoch=?",u.getId(),project,u.getSessionEpoch()))continue;
-            s.getAsyncRemote().sendText("{\"eventType\":\"DELIVERY\",\"kind\":\""+type+"\",\"id\":\""+id+"\"}");
+            if(u.getId()==actor)continue;
+            // Serialize delivery and board notifications on the same session after commit.
+            sendMsg(s, "{\"eventType\":\"DELIVERY\",\"kind\":\""+type+"\",\"id\":\""+id+"\"}");
         }
     }
     public static void disconnect(long userId){
@@ -68,6 +71,8 @@ public class WebSocketServer {
         addSessionIntoPool(session, projectId, sprintId);
         int joinedCount = onlineCount.incrementAndGet();
         session.setMaxIdleTimeout(0); // Disable timeout
+        // HTTP 101 can precede registration in the project pool. Refresh clients once subscribed.
+        sendMsg(session, "{\"eventType\":\"DELIVERY\",\"kind\":\"READY\",\"id\":\"" + projectId + "\"}");
         this.startHeartbeat(session);
 
         if (log.isDebugEnabled()) {
@@ -84,7 +89,7 @@ public class WebSocketServer {
         }
     }
 
-    private User getUserFromSession(Session session) {
+    private static User getUserFromSession(Session session) {
         Principal userPrincipal = session.getUserPrincipal();
         if(userPrincipal != null) {
             return (User) ((Authentication) userPrincipal).getPrincipal();
@@ -282,7 +287,7 @@ public class WebSocketServer {
         }
     }
 
-    public void sendMsg(Session session, String message) {
+    private static void sendMsg(Session session, String message) {
         try {
             synchronized (session) {
                 if (session.isOpen()) session.getBasicRemote().sendText(message);
@@ -291,8 +296,9 @@ public class WebSocketServer {
             if (log.isTraceEnabled()) {
                 log.trace("Websocket msg sent to session {} for user: {}", session.getId(), getUserFromSession(session));
             }
-        } catch (IOException e) {
-            log.error("Failed to send websocket message:", e);
+        } catch (IOException | IllegalStateException e) {
+            // A disconnect between isOpen() and sendText() must not fail an already committed request.
+            log.warn("Failed to notify websocket session {}", session.getId(), e);
         }
     }
 

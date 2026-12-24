@@ -4,9 +4,19 @@ import { i18n } from '@/modules/i18n.js'
 
 import { ElMessage } from 'element-plus'
 
+// 旧会话中未完成的请求不能触发新会话跳转或覆盖其返回地址。
+let session = 0
+export function resetHttpSession() {
+  session++
+}
+function expiredSession(config) {
+  return config?.session !== session || ['/logout', '/login'].includes(window.location.pathname)
+}
+
 // Request interceptor
 axios.interceptors.request.use(
   (config) => {
+    config.session = session
     const user = store.get('user') || {}
     const rememberMe = store.get('loginPageRememberMeFlag') || false
     // if rememberMe is false, refresh the user session time on each request
@@ -44,6 +54,7 @@ axios.interceptors.response.use(
     return res
   },
   (err) => {
+    if (err.response?.status === 401 && expiredSession(err.config)) return Promise.reject(err.response)
     console.error('Request failed', err.response?.status)
     let msgType = null
 
@@ -71,10 +82,11 @@ axios.interceptors.response.use(
 
     if (err.response?.status === 401) {
       const lastUrl = window.location.pathname + window.location.search
-      localStorage.setItem('lastUrl', lastUrl)
       console.warn('401 returned by request to ' + lastUrl)
 
       setTimeout(() => {
+        if (expiredSession(err.config)) return
+        localStorage.setItem('lastUrl', lastUrl)
         window.location.href = '/login'
       }, 1000)
 

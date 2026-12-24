@@ -12,7 +12,7 @@
         <div class="title">
           <router-link :to="{ name: 'Homepage' }">
             <div class="logo-container">
-              <img src="../assets/images/logo-black.png" class="logo" />
+              <img src="/idm-lab.svg" class="logo idm-logo" alt="IDM · Intelligent Decision-Making Laboratory" />
             </div>
           </router-link>
           <span>{{ $t('signup.title') }}</span>
@@ -204,7 +204,8 @@ export default {
   }
 
   .logo {
-    height: 40px;
+    width: min(248px, 90%);
+    height: auto;
   }
 
   .title {

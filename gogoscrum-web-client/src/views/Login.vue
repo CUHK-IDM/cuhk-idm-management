@@ -4,7 +4,7 @@
       <div class="title">
         <router-link :to="{ name: 'Homepage' }">
           <div class="logo-container">
-            <img src="../assets/images/logo-black.png" class="logo" />
+            <img src="/idm-lab.svg" class="logo idm-logo" alt="IDM · Intelligent Decision-Making Laboratory" />
           </div>
         </router-link>
         <span>{{ $t('signin.title') }}</span>
@@ -58,6 +58,7 @@
 
 <script>
 import qs from 'qs'
+import { resetProjectSession } from '@/v3/core'
 import utils from '@/utils/util.js'
 import { userApi } from '@/api/user'
 import OauthLogins from '@/components/user/OauthLogins.vue'
@@ -145,6 +146,7 @@ export default {
                 this.submitting = false
               } else {
                 if(res.data.user.mustChangePassword){this.changeRequired=true;this.msg='';return}
+                resetProjectSession()
                 this.$store.set('user',res.data.user)
                 if(localStorage.getItem('lastUrl') || this.$store.get('lastBoard-'+res.data.user.id)){utils.afterLogin(res.data.user);return}
                 import('@/api/project').then(async({projectApi})=>{
@@ -188,7 +190,7 @@ export default {
   display: flex;
 
   .login-panel {
-    width: 360px;
+    width: min(360px, calc(100vw - 40px));
     border-radius: 4px;
     margin: auto;
 
@@ -197,7 +199,10 @@ export default {
     }
 
     .logo {
-      height: 40px;
+      display: block;
+      width: min(248px, 90%);
+      height: auto;
+      margin: 0 auto;
     }
 
     & > .title {

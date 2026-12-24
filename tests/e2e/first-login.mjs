@@ -9,7 +9,7 @@ try {
   await staff.locator('input[type=file][accept=".csv"]').setInputFiles({
     name: 'test.csv',
     mimeType: 'text/csv',
-    buffer: Buffer.from('用户名,姓名,小组,项目角色,业务职责\ntrial,初次登录检查,,项目成员,开发')
+    buffer: Buffer.from('用户名,姓名,小组,项目角色\ntrial,初次登录检查,,开发')
   })
   const created = staff.waitForResponse((r) => r.url().endsWith('/users/batch'))
   await staff.getByText('创建 1 个账号').click()

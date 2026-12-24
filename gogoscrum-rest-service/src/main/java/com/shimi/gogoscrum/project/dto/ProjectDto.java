@@ -17,6 +17,9 @@ public class ProjectDto extends BaseDto {
     @Serial
     private static final long serialVersionUID = 8062839279046369071L;
 
+    private String templateType = "SPRINT";
+    public String getTemplateType() { return templateType; }
+    public void setTemplateType(String value) { templateType = value; }
     private String name;
     private String code;
     private Long lastIssueSeq;

@@ -21,7 +21,7 @@ bash scripts/setup-local.sh
 bash scripts/start-local.sh
 ```
 
-新环境只初始化 `deliveryadmin`，随机临时密码在 `.local/initial-password`。首次改密后销毁该文件。源码包不含演示账号、数据库、证书、备份和本机密钥。
+新环境只初始化 `deliveryadmin`，随机临时密码在 `.local/initial-password`。首次改密后销毁该文件。如需查看完整项目，可选用[会员积分商城演示数据](docs/本地运行手册.md#导入积分商城数据快照)。快照只含虚构业务数据和成员身份，不含本机密码。
 
 ## 按工作查手册
 

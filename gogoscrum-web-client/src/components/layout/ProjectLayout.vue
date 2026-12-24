@@ -1,33 +1,25 @@
 <script setup>
 import { useRoute } from 'vue-router'
 import { computed, watch, ref, onMounted, onBeforeUnmount } from 'vue'
-import DeliveryNav from '@/delivery/Nav.vue'
+import DeliveryNav from '@/v3/Nav.vue'
+import TaskDrawer from '@/v3/TaskDrawer.vue'
 const narrow = window.matchMedia('(max-width: 1050px)')
 const collapsed = ref(narrow.matches || localStorage.getItem('sidebar') === 'small')
 const route = useRoute()
-const testTabs = [
-  ['待测试', 'work/test'],
-  ['测试计划', 'test/plans'],
-  ['用例库', 'test/cases']
-]
 const settingTabs = [
   ['项目信息', 'details'],
   ['成员与小组', 'teams'],
   ['标签管理', 'tags']
 ]
 const localPage = computed(() => route.path.split('/').slice(3).join('/'))
-const tabs = computed(() =>
-  localPage.value.startsWith('test/') || localPage.value === 'work/test'
-    ? testTabs
-    : settingTabs.some((t) => t[1] === localPage.value)
-      ? settingTabs
-      : []
-)
-const active = computed(() =>
-  localPage.value.startsWith('test/reports')
-    ? 'test/plans'
-    : tabs.value.find((t) => localPage.value.startsWith(t[1]))?.[1]
-)
+const tabs = computed(() => (settingTabs.some((t) => t[1] === localPage.value) ? settingTabs : []))
+const active = computed(() => tabs.value.find((t) => localPage.value.startsWith(t[1]))?.[1])
+// 打开任务抽屉（?task=）和 V3 页面自己维护的参数（迭代、页签）不重建页面，其余查询参数变化照常重建。
+const viewKey = (r) => {
+  const q = { ...r.query }
+  for (const k of ['task', 'intent', 'sprint', 'view', 'tab']) delete q[k]
+  return r.path + '?' + new URLSearchParams(q).toString()
+}
 watch(
   () => route.fullPath,
   () => {
@@ -67,9 +59,10 @@ onBeforeUnmount(() => narrow.removeEventListener('change', adapt))
         >
       </nav>
       <div class="page-content">
-        <router-view v-slot="{ Component, route }"><component :is="Component" :key="route.fullPath" /></router-view>
+        <router-view v-slot="{ Component, route }"><component :is="Component" :key="viewKey(route)" /></router-view>
       </div>
     </main>
+    <TaskDrawer v-if="route.name !== 'Outputs'" />
   </div>
 </template>
 <style lang="less">

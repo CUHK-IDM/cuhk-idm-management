@@ -83,6 +83,7 @@ public class ProjectServiceImpl extends BaseServiceImpl<Project, ProjectFilter> 
 
     @Override
     protected void beforeCreate(Project project) {
+        delivery.require("SPRINT".equals(project.getTemplateType()) || "PHASE_GATE".equals(project.getTemplateType()),"请选择有效项目模板");
         project.setLastIssueSeq(0L);
 
         if (StringUtils.hasText(project.getName())) {
@@ -113,6 +114,12 @@ public class ProjectServiceImpl extends BaseServiceImpl<Project, ProjectFilter> 
         // Create built-in issue groups
         this.createBuiltInGroups(project);
         delivery.initialize(project.getId(),getCurrentUser().getId());
+        if ("PHASE_GATE".equals(project.getTemplateType())) {
+            long actor=getCurrentUser().getId();
+            for (String phase:List.of("需求理解","架构设计","概要设计","详细设计","开发实施","回归测试","迭代缺陷","项目发布"))
+                delivery.db.update("INSERT INTO sprint(id,project_id,name,created_by_user_id,updated_by_user_id) VALUES(?,?,?,?,?)",
+                    com.shimi.gsf.util.SnowflakeIdGenerator.nextId(),project.getId(),phase,actor,actor);
+        }
     }
 
     @Autowired private com.shimi.gogoscrum.delivery.Delivery delivery;
@@ -150,6 +157,7 @@ public class ProjectServiceImpl extends BaseServiceImpl<Project, ProjectFilter> 
 
     @Override
     protected void beforeUpdate(Long projectId, Project existingProject, Project project) {
+        project.setTemplateType(existingProject.getTemplateType());
         ProjectMemberUtils.checkDeveloper(existingProject, getCurrentUser());
 
         if (!StringUtils.hasText(project.getName())) {

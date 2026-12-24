@@ -42,6 +42,7 @@ public class IssueServiceImpl extends BaseServiceImpl<Issue, IssueFilter> implem
     @Autowired
     private IssueRepository repository;
     @Autowired private com.shimi.gogoscrum.delivery.Flow flow;
+    @Autowired @org.springframework.context.annotation.Lazy private com.shimi.gogoscrum.delivery.Access access;
     @Autowired
     private UserService userService;
     @Autowired
@@ -66,6 +67,12 @@ public class IssueServiceImpl extends BaseServiceImpl<Issue, IssueFilter> implem
         User currentUser = getCurrentUser();
         if (!currentUser.isAdmin()) {
             ProjectMemberUtils.checkMember(projectService.get(issue.getProject().getId()), currentUser);
+        }
+        // V3：需求只对管理员、项目经理、产品经理可见，组长只看设计已归档的需求
+        if (issue.getType() == IssueType.REQUIREMENT) {
+            var w = access.who(issue.getProject().getId());
+            com.shimi.gogoscrum.delivery.Delivery.allow(access.seesRequirement(w,
+                flow.delivery.db.queryForMap("SELECT design_version FROM issue WHERE id=?", id)));
         }
         return issue;
     }
@@ -112,7 +119,6 @@ public class IssueServiceImpl extends BaseServiceImpl<Issue, IssueFilter> implem
     @Override
     protected void afterCreate(Issue issue) {
         repository.flush();
-        flow.delivery.refreshParent(issue.getRequirementId(),true);
         flow.delivery.signal(issue.getProject().getId(),"ISSUE",issue.getId());
         sprintService.refreshSprintIssueCount(issue.getSprint().getId());
     }
@@ -125,7 +131,23 @@ public class IssueServiceImpl extends BaseServiceImpl<Issue, IssueFilter> implem
             newIssue.setSprint(existingIssue.getProject().getBacklogSprint());
         }
 
-        flow.validate(existingIssue,newIssue,existingIssue.getProject().getId());
+        var delivery = flow.delivery;
+        long projectId = existingIssue.getProject().getId();
+        newIssue.setProject(existingIssue.getProject());
+        flow.validate(existingIssue,newIssue,projectId);
+        Long before = existingIssue.getOwner() == null ? null : existingIssue.getOwner().getId();
+        Long after = newIssue.getOwner() == null ? null : newIssue.getOwner().getId();
+        if (!Objects.equals(before, after)) {
+            var current = delivery.one("SELECT revision,owner_id FROM issue WHERE id=? AND project_id=? FOR UPDATE", id, projectId);
+            if (((Number) current.get("revision")).intValue() != newIssue.getRevision()
+                    || !Objects.equals(before, com.shimi.gogoscrum.delivery.Delivery.nullableId(current.get("owner_id"))))
+                throw com.shimi.gogoscrum.delivery.Delivery.conflict();
+            String reason = newIssue.getReason() == null ? null : newIssue.getReason().trim();
+            com.shimi.gogoscrum.delivery.Delivery.require(reason == null || reason.length() <= 500, "改派原因最多 500 字");
+            delivery.db.update("INSERT INTO issue_stage_history(issue_id,actor,old_owner,new_owner,change_reason,note) VALUES(?,?,?,?,?,?)",
+                    id, delivery.uid(), before, after, reason, "负责人变更");
+            delivery.signal(projectId,"ISSUE",id);
+        }
         if (newIssue.getType()==IssueType.REQUIREMENT) return;
         if (newIssue.getIssueGroup().getStatus().equals(IssueGroupStatus.DONE)) {
             if (!existingIssue.getIssueGroup().getStatus().equals(newIssue.getIssueGroup().getStatus())) {
@@ -154,11 +176,6 @@ public class IssueServiceImpl extends BaseServiceImpl<Issue, IssueFilter> implem
     @Override
     protected void afterUpdate(Long id, Issue oldIssue, Issue newIssue) {
         repository.flush();
-        if(!Objects.equals(oldIssue.getRequirementId(),newIssue.getRequirementId())){
-          flow.delivery.refreshParent(oldIssue.getRequirementId(),true);
-          flow.delivery.refreshParent(newIssue.getRequirementId(),true);
-        }
-        if(newIssue.getType()==IssueType.BUG)flow.delivery.refreshLinks(id);
         // If the sprint or issue group changed, need to refresh the issue count of both old and new sprints
         if (!Objects.equals(oldIssue.getSprint().getId(), newIssue.getSprint().getId()) ||
                 !Objects.equals(oldIssue.getIssueGroup().getId(), newIssue.getIssueGroup().getId())) {
@@ -318,7 +335,6 @@ public class IssueServiceImpl extends BaseServiceImpl<Issue, IssueFilter> implem
         flow.delivery.same("issue",issue.getProject().getId(),linkToIssueId);
         issue.getLinkToIssues().add(this.get(linkToIssueId));
         repository.saveAndFlush(issue);
-        flow.delivery.refreshLinks(issueId);flow.delivery.refreshLinks(linkToIssueId);
         log.info("Issue with ID {} linked with issue with ID {}", issueId, linkToIssueId);
     }
 
@@ -337,8 +353,6 @@ public class IssueServiceImpl extends BaseServiceImpl<Issue, IssueFilter> implem
         issue.setLinkedByIssues(updatedLinkedBys);
 
         repository.saveAndFlush(issue);
-        if(issue.getType()==IssueType.REQUIREMENT)flow.delivery.refreshParent(issueId,false);
-        if(get(linkToIssueId).getType()==IssueType.REQUIREMENT)flow.delivery.refreshParent(linkToIssueId,false);
         log.info("Issue with ID {} unlinked with issue with ID {}", issueId, linkToIssueId);
     }
 
@@ -364,6 +378,15 @@ public class IssueServiceImpl extends BaseServiceImpl<Issue, IssueFilter> implem
 
         if (filter.getProjectId() != null) {
             querySpec = IssueSpecs.projectIdEquals(filter.getProjectId());
+            // V3：搜索、导出同样遵守需求可见范围
+            var w = access.who(filter.getProjectId());
+            if (!access.seesRequirements(w)) {
+                querySpec = Specification.where(querySpec).and((r, q, b) -> b.notEqual(r.get("type"), IssueType.REQUIREMENT));
+            } else if (!(w.admin() || w.pm() || w.product())) {
+                var hidden = flow.delivery.db.queryForList(
+                    "SELECT id FROM issue WHERE project_id=? AND type='REQUIREMENT' AND design_version=0", Long.class, filter.getProjectId());
+                if (!hidden.isEmpty()) querySpec = Specification.where(querySpec).and((r, q, b) -> b.not(r.get("id").in(hidden)));
+            }
         }
 
         if(filter.getTeamId()!=null)querySpec=Specification.where(querySpec).and((r,q,b)->b.equal(r.get("teamId"),filter.getTeamId()));
@@ -489,14 +512,16 @@ public class IssueServiceImpl extends BaseServiceImpl<Issue, IssueFilter> implem
     @Override
     protected void beforeDelete(Issue issue) {
         var d=flow.delivery;
-        d.write(issue.getProject().getId());
+        long p = issue.getProject().getId();
+        d.write(p);
+        flow.rejectDelete(p);
         com.shimi.gogoscrum.delivery.Delivery.require(!d.any("SELECT 1 FROM issue WHERE requirement_id=?",issue.getId())&&!d.any("SELECT 1 FROM release_issue WHERE issue_id=?",issue.getId()),"已有归属任务或发布记录，不能删除");
         ProjectMemberUtils.checkDeveloper(projectService.get(issue.getProject().getId()), getCurrentUser());
     }
 
     @Override
     protected void afterDelete(Issue issue) {
-        repository.flush();flow.delivery.refreshParent(issue.getRequirementId(),true);
+        repository.flush();
         List<File> files = issue.getFiles();
         // Need to manually delete files from storage, which cannot be done by JPA cascading
         if(!CollectionUtils.isEmpty(files)) {

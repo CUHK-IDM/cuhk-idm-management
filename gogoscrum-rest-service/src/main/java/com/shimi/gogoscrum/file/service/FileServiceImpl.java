@@ -251,6 +251,15 @@ public class FileServiceImpl extends BaseServiceImpl<File, FileFilter> implement
             ProjectMemberUtils.checkDeveloper(projectService.get(file.getProjectId()), getCurrentUser());
         }
 
+        // 避免给同一物理文件重复登记另一个所有者后误删原件。
+        if ("LOCAL".equals(file.getStorageProvider()) && StringUtils.hasText(file.getFullPath())) {
+            String path = file.getFullPath();
+            com.shimi.gogoscrum.delivery.Delivery.require(
+                path.startsWith("/") && !path.contains("..") && !path.contains("\\")
+                && !path.contains("//") && !path.contains("/./") && !path.endsWith("/") && !path.endsWith(".")
+                && uploadDb.queryForObject("SELECT COUNT(*) FROM file WHERE full_path=?", Long.class, path) == 0,
+                "文件路径无效或已经登记，请重新上传");
+        }
         if(file.getParent()!=null) knowledge.folder(file.getProjectId(),file.getParent().getId(),null);
         // If it's a folder, ensure the target type is PROJECT_FILE
         if (file.getFolder() && file.getTargetType() == null) {
@@ -260,23 +269,26 @@ public class FileServiceImpl extends BaseServiceImpl<File, FileFilter> implement
 
     @Override
     protected void beforeUpdate(Long id, File existingEntity, File newEntity) {
-        if (existingEntity.getProjectId() != null) {
-            ProjectMemberUtils.checkDeveloper(projectService.get(existingEntity.getProjectId()),
-                    getCurrentUser());
-        }
+        checkEditor(existingEntity);
 
         if(newEntity.getParent()!=null)knowledge.folder(existingEntity.getProjectId(),newEntity.getParent().getId(),id);
         // Only file name and parent can be updated
         BeanUtils.copyProperties(existingEntity, newEntity, "name", "parent");
     }
 
-    protected void beforeDelete(File file) {
-        if (file.getProjectId() != null) {
+    private void checkEditor(File file) {
+        if (file.getTargetType() == TargetType.PROJECT_FILE && file.getProjectId() != null) {
+            knowledge.checkEditor(file.getProjectId(), file.getCreatedBy() == null ? null : file.getCreatedBy().getId());
+        } else if (file.getProjectId() != null) {
             ProjectMemberUtils.checkDeveloper(projectService.get(file.getProjectId()), getCurrentUser());
         } else {
             PermissionUtil.checkOwnership(file, getCurrentUser());
         }
+    }
 
+    @Override
+    protected void beforeDelete(File file) {
+        checkEditor(file);
         if (file.getFolder()) {
             com.shimi.gogoscrum.delivery.Delivery.require(uploadDb.queryForObject("SELECT COUNT(*) FROM doc WHERE folder_id=?",Long.class,file.getId())==0 && uploadDb.queryForObject("SELECT COUNT(*) FROM doc_category WHERE folder_id=?",Long.class,file.getId())==0,"目录包含文档或属于默认目录");
             com.shimi.gogoscrum.delivery.Delivery.require(this.findAllChildren(file).isEmpty(),

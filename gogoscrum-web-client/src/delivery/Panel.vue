@@ -1,11 +1,13 @@
 <script setup>
 import { ref, computed, watch, defineAsyncComponent } from 'vue'
+import Plan from './Plan.vue'
+import Suggestions from './Suggestions.vue'
 import { ElMessage } from 'element-plus'
 import { useTeam, can, post, get, fmt } from './shared'
 const TestRunEdit = defineAsyncComponent(() => import('@/views/testing/TestRunEdit.vue'))
-const props = defineProps({ item: Object, projectId: String, initialAction: String, dirty: Boolean })
+const props = defineProps({ actions: Object, item: Object, projectId: String, initialAction: String, dirty: Boolean })
 const emit = defineEmits(['changed'])
-const { members, teams, member, me } = useTeam()
+const { members, teams, member, me, actions: projectActions } = useTeam()
 const mode = ref(''),
   log = ref({}),
   form = ref({ codeChange: true }),
@@ -73,7 +75,7 @@ const timeline = computed(() =>
     .flatMap((k) => (log.value[k] || []).map((x) => ({ ...x, category: k })))
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
 )
-const labels = { TODO: '待开始', DEV: '处理中', REVIEW: '评审中', TEST: '测试中', DONE: '已完成' }
+const labels = { TODO: '未开始', DEV: '进行中', REVIEW: '评审中', TEST: '待验证', DONE: '已完成' }
 const title = {
   delivery: '提交测试',
   reject: '退回修改',
@@ -102,6 +104,7 @@ watch([me, log], () => {
   if (!me.value || started.value || !props.initialAction || !log.value.issue_delivery) return
   started.value = true
   const a = props.initialAction
+  if ((a === 'delivery' && !props.actions.canSubmit) || (a === 'return' && stage.value === 'DONE' && !props.actions.canReopen)) return
   if (can(me.value) && ['delivery', 'QA', 'reject', 'return'].includes(a)) open(a)
   else ElMessage.warning('当前账号无权执行这项操作')
 })
@@ -139,21 +142,22 @@ async function save() {
 }
 </script>
 <template>
-  <section class="flow-box" v-if="id || item.type === 'BUG'">
-    <div class="delivery-grid" v-if="id || item.type === 'BUG'">
-      <div v-if="id">
+  <section class="flow-box">
+    <Plan :project-id="projectId" :item="item" :actions="actions" :members="members" :dirty="dirty" :requests="log.issue_delay_request" @changed="emit('changed',true)"/>
+    <div class="delivery-grid" v-if="id || item.type === 'BUG' || projectActions.tiered">
+      <div v-if="id || projectActions.tiered">
         <label>负责小组</label
-        ><el-select v-model="item.teamId" clearable placeholder="未分组（可选）"
-          ><el-option v-for="t in teams" :key="t.id" :value="t.id" :label="t.name"
+        ><el-select :disabled="!!id && !actions.canEdit" v-model="item.teamId" clearable placeholder="未分组（可选）"
+          ><el-option v-for="t in teams.filter(t => !projectActions.tiered || projectActions.canConfigure || projectActions.managedTeams.includes(t.id) || item.teamId === t.id)" :key="t.id" :value="t.id" :label="t.name"
         /></el-select>
       </div>
-      <div v-if="id || item.type === 'BUG'">
+      <div v-if="id || item.type === 'BUG' || projectActions.tiered">
         <label>所属需求</label>
         <el-select
           clearable
           filterable
           v-model="item.requirementId"
-          :disabled="!!id && stage !== 'TODO'"
+          :disabled="!!id && (!actions.canEdit || stage !== 'TODO')"
           placeholder="独立工作">
           <el-option v-for="i in requirements" :key="i.id" :label="i.name" :value="i.id"
         /></el-select>
@@ -206,10 +210,11 @@ async function save() {
         }}
       </div>
       <div class="buttons" v-if="can(me)">
-        <el-button v-if="stage === 'TODO'" size="small" type="primary" @click="start">{{
+        <Suggestions v-if="actions.canSuggest" :project-id="projectId" :item="item" />
+        <el-button v-if="actions.canStart" size="small" type="primary" @click="start">{{
           item.owner?.id ? '开始处理' : '领取并开始'
         }}</el-button>
-        <el-button v-if="stage === 'DEV'" type="primary" size="small" @click="open('delivery')">提交测试</el-button>
+        <el-button v-if="actions.canSubmit" type="primary" size="small" @click="open('delivery')">提交测试</el-button>
         <el-button
           v-if="stage === 'TEST' && needsRun"
           size="small"
@@ -226,7 +231,7 @@ async function save() {
           >测试通过</el-button
         >
         <el-button v-if="stage === 'TEST'" size="small" @click="open('reject')">退回修改</el-button>
-        <el-dropdown v-if="stage === 'DONE'" trigger="click" @command="open">
+        <el-dropdown v-if="actions.canReopen" trigger="click" @command="open">
           <el-button size="small">更多操作</el-button>
           <template #dropdown
             ><el-dropdown-menu
@@ -234,7 +239,7 @@ async function save() {
             ></template
           >
         </el-dropdown>
-        <el-button v-if="stage !== 'DONE'" size="small" @click="open('blockers')">{{
+        <el-button v-if="actions.canProgress && stage !== 'DONE'" size="small" @click="open('blockers')">{{
           block ? '解除阻塞' : '标记阻塞'
         }}</el-button>
       </div>
@@ -246,7 +251,7 @@ async function save() {
         <p v-for="e in timeline" :key="e.category + e.id">
           {{ fmt(e.created_at) }} · {{ String(e.actor) === '0' ? '系统' : member(e.actor) }} ·
           {{
-            e.new_stage
+            e.old_owner || e.new_owner ? member(e.old_owner) + ' → ' + member(e.new_owner) + ' ' + (e.change_reason || '') : e.new_stage
               ? labels[e.old_stage] + ' → ' + labels[e.new_stage]
               : e.reason
                 ? '阻塞'

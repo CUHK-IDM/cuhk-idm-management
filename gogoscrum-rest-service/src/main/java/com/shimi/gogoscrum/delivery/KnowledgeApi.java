@@ -12,8 +12,15 @@ import org.springframework.web.bind.annotation.*;
 public class KnowledgeApi {
   private final Delivery d;
 
-  public KnowledgeApi(Delivery d) {
+  private final Access access;
+
+  public KnowledgeApi(Delivery d, Access access) {
     this.d = d;
+    this.access = access;
+  }
+
+  public void checkEditor(long project, Long creator) {
+    allow(access.read(project).editsKnowledge(creator));
   }
 
   public void folder(long p, Long dest, Long moving) {
@@ -35,11 +42,11 @@ public class KnowledgeApi {
       """
 FROM (
 SELECT CAST(f.id AS CHAR) id,IF(f.folder,'FOLDER',COALESCE(f.type,'OTHER')) kind,f.name,f.parent_id,f.size,f.updated_time,
-f.updated_by_user_id,f.full_path,f.url_prefix,NULL revision,NULL share_url,NULL access_code FROM file f WHERE f.project_id=? AND f.target_type='PROJECT_FILE'
+f.updated_by_user_id,f.full_path,f.url_prefix,NULL revision,NULL share_url,NULL access_code,f.created_by_user_id creator_id FROM file f WHERE f.project_id=? AND f.target_type='PROJECT_FILE'
 UNION ALL
-SELECT CAST(id AS CHAR),'DOC',name,folder_id,size,updated_time,updated_by_user_id,NULL,NULL,revision,NULL,NULL FROM doc WHERE project_id=?
+SELECT CAST(id AS CHAR),'DOC',name,folder_id,size,updated_time,updated_by_user_id,NULL,NULL,revision,NULL,NULL,created_by_user_id FROM doc WHERE project_id=?
 UNION ALL
-SELECT CAST(id AS CHAR),'LINK',name,NULL,NULL,updated_time,updated_by,NULL,NULL,revision,url,access_code FROM knowledge_link WHERE project_id=? AND ?=1
+SELECT CAST(id AS CHAR),'LINK',name,NULL,NULL,updated_time,updated_by,NULL,NULL,revision,url,access_code,created_by FROM knowledge_link WHERE project_id=? AND ?=1
 ) x LEFT JOIN user u ON u.id=x.updated_by_user_id WHERE 1=1
 """;
 
@@ -52,7 +59,7 @@ SELECT CAST(id AS CHAR),'LINK',name,NULL,NULL,updated_time,updated_by,NULL,NULL,
       @RequestParam(defaultValue = "1") int page,
       @RequestParam(defaultValue = "30") int size,
       @RequestParam(defaultValue = "name") String sort) {
-    d.member(p);
+    var who = access.read(p);
     require(page > 0 && size >= 1 && size <= 100, "无效分页");
     var folders =
         d.db.queryForList(
@@ -84,7 +91,8 @@ SELECT CAST(id AS CHAR),'LINK',name,NULL,NULL,updated_time,updated_by,NULL,NULL,
     args.add(size);
     args.add((page - 1L) * size);
     var rows = d.db.queryForList("SELECT x.*,u.nickname " + query, args.toArray());
-    return Map.of("items", rows, "folders", folders, "total", count);
+    for (var row : rows) row.put("canEdit", who.editsKnowledge(row.remove("creator_id")));
+    return Map.of("items", Access.out(rows), "folders", Access.out(folders), "total", count);
   }
 
   public record Change(String name, Long folderId, Integer revision) {}
@@ -95,10 +103,14 @@ SELECT CAST(id AS CHAR),'LINK',name,NULL,NULL,updated_time,updated_by,NULL,NULL,
       @PathVariable String kind,
       @PathVariable long id,
       @RequestBody Change a) {
-    d.write(p);
+    var who = access.read(p);
     require(filled(a.name()) && a.name().length() <= 128, "名称长度应为 1 至 128 字");
     d.one("SELECT id FROM project WHERE id=? FOR UPDATE", p);
     boolean doc = "DOC".equals(kind);
+    var item = d.one(doc
+        ? "SELECT created_by_user_id FROM doc WHERE project_id=? AND id=? FOR UPDATE"
+        : "SELECT created_by_user_id FROM file WHERE project_id=? AND id=? AND target_type='PROJECT_FILE' FOR UPDATE", p, id);
+    allow(who.editsKnowledge(item.get("created_by_user_id")));
     folder(p, a.folderId(), doc ? null : id);
     if (doc) {
       if (d.db.update(

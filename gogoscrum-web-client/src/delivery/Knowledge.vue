@@ -5,17 +5,20 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { fileApi } from '@/api/file'
 import { docApi } from '@/api/doc'
 import uploader from '@/utils/uploader'
-import { useTeam, get, put, projectPath, fmt, can } from './shared'
+import { useMe } from '@/v3/core'
+import { get, put, projectPath, fmt } from './shared'
 import DriveLinks from './DriveLinks.vue'
 import Layout from './Layout.vue'
-const { p, me } = useTeam(),
+const me = useMe(),
   route = useRoute(),
+  p = route.params.projectId,
   router = useRouter(),
   root = projectPath(p) + '/knowledge'
-const writable = computed(() => can(me.value))
+const writable = computed(() => me.value.can.formal || me.value.admin)
 const links = ref()
-const isLinks = route.query.tab === 'links'
+const isLinks = computed(() => route.query.tab === 'links')
 function switchTab(tab) {
+  if ((tab === 'links') === isLinks.value) return
   router.push({ name: 'Knowledge', query: { ...route.query, tab: tab === 'links' ? 'links' : undefined } })
 }
 function up() {
@@ -64,10 +67,6 @@ function trail(id) {
 function path(id) {
   return ['全部资料', ...trail(id).map((i) => i.name)].join(' / ')
 }
-function resetSearch() {
-  keyword.value = ''
-  load(true)
-}
 function goRoot() {
   keyword.value = ''
   kind.value = ''
@@ -88,7 +87,7 @@ async function load(reset = false) {
   folders.value = data.folders
   rows.value = data.items
   total.value = Number(data.total)
-  if (route.query.category) {
+  if (!isLinks.value && route.query.category) {
     const f = data.folders.find((i) => i.name.startsWith(route.query.category + ' '))
     if (f) router.replace({ name: 'Knowledge', query: { folder: f.id } })
   }
@@ -197,7 +196,7 @@ async function remove(i) {
 <template>
   <Layout
     title="知识库"
-    :caption="isLinks ? '文件保存在原网盘，点击名称打开分享页。' : '在同一个目录中编写文档、上传文件。'">
+    :caption="isLinks ? '文件保存在原网盘，点击名称打开分享页。' : '成员可维护自己创建的资料。项目经理和管理员可维护全部资料。'">
     <template #actions v-if="writable">
       <el-button v-if="isLinks" type="primary" icon="Plus" @click="links.edit()">添加网盘链接</el-button>
       <template v-else
@@ -214,7 +213,7 @@ async function remove(i) {
       <el-tab-pane name="files" label="项目资料" />
       <el-tab-pane name="links" label="网盘链接" />
     </el-tabs>
-    <div class="delivery-tools">
+    <div v-if="!isLinks" class="delivery-tools">
       <el-input
         prefix-icon="Search"
         v-model="keyword"
@@ -222,21 +221,20 @@ async function remove(i) {
         clearable
         style="width: min(100%, 270px)"
         @input="load(true)" />
-      <el-select v-if="!isLinks || keyword" v-model="kind" clearable placeholder="全部类型" @change="load(true)"
+      <el-select v-model="kind" clearable placeholder="全部类型" @change="load(true)"
         ><el-option v-for="(v, k) in types" :key="k" :label="v" :value="k"
       /></el-select>
-      <el-select v-if="!isLinks || keyword" v-model="sort" @change="load(true)"
+      <el-select v-model="sort" @change="load(true)"
         ><el-option label="按名称排序" value="name" /><el-option label="最近更新" value="recent"
       /></el-select>
     </div>
     <DriveLinks
       v-if="isLinks"
-      v-show="!keyword"
       ref="links"
       :project-id="p"
       :writable="writable"
-      @changed="resetSearch" />
-    <template v-if="!isLinks || keyword">
+      @changed="load(true)" />
+    <template v-else>
       <div class="delivery-tools">
         <el-button v-if="folder && !keyword" icon="Back" @click="up">返回上一级</el-button>
         <el-link v-if="!keyword" @click="goRoot">全部资料</el-link>
@@ -286,9 +284,9 @@ async function remove(i) {
               <span v-if="row.access_code" class="delivery-muted">提取码 {{ row.access_code }}</span>
             </div>
             <div v-else @click.stop>
-              <el-button v-if="writable" link type="primary" @click="change = { ...row }">重命名 / 移动</el-button
+              <el-button v-if="row.canEdit" link type="primary" @click="change = { ...row }">重命名 / 移动</el-button
               ><el-button v-if="!['DOC', 'FOLDER'].includes(row.kind)" link @click="open(row, true)">下载</el-button
-              ><el-button v-if="writable" type="danger" link @click="remove(row)">删除</el-button>
+              ><el-button v-if="row.canEdit" type="danger" link @click="remove(row)">删除</el-button>
             </div></template
           ></el-table-column
         >
