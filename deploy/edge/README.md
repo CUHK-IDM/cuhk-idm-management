@@ -2,6 +2,8 @@
 
 本目录供已有 HTTPS 入口的 Linux 服务器使用。站点为 [management.cuhkidm.com](https://management.cuhkidm.com/)。公开仓库只存代码、示例与配置模板。服务器运行所需的环境变量、数据库、用户上传和证书由部署方单独保存。
 
+[GitHub Actions 构建、发布和回退手册](ACTIONS.md) · 推送到 develop 或 main 自动验证和打包，生产切换需单独启用、批准并手动触发。
+
 ## 构建产物
 
 使用 Java 21、Maven 3.9、Node 24，在干净的检出目录执行。先按[项目手册](../../docs/V2修改执行手册.md)完成隔离回归，再用 docker 配置重新打包。前端依赖由各自的锁文件固定。
