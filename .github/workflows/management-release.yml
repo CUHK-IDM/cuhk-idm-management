@@ -1,0 +1,82 @@
+name: Management production
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: '已核对的 main 完整提交号（40 位）'
+        required: true
+        type: string
+      ready:
+        description: '已完成并核实备份，数据库变更允许退回上一版应用'
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: management-production
+  cancel-in-progress: false
+
+jobs:
+  authorize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        name: Verify opt-in, revision and successful push build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENABLED: ${{ vars.MANAGEMENT_PRODUCTION_ENABLED }}
+          REVISION: ${{ inputs.revision }}
+          READY: ${{ inputs.ready }}
+        run: |
+          set -euo pipefail
+          [[ "$ENABLED" == true ]] || { echo '生产发布尚未启用'; exit 1; }
+          [[ "$READY" == true && "$GITHUB_REF" == refs/heads/main && "$REVISION" == "$GITHUB_SHA" ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/management-ci.yml/runs?branch=main&event=push&status=success&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].id')
+          [[ "$run" =~ ^[0-9]+$ ]] || { echo '没有该版本成功的 main 推送构建'; exit 1; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: authorize
+    environment:
+      name: production
+      url: https://management.cuhkidm.com/login
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download only the approved CI artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ needs.authorize.outputs.run }}
+        run: |
+          set -euo pipefail
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "management-$GITHUB_SHA"
+          [[ $(cat artifacts.sha256) =~ ^[a-f0-9]{64}\ \ artifacts\.tgz$ ]]
+          sha256sum -c artifacts.sha256
+          test "$(tar -xOzf artifacts.tgz REVISION)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$GITHUB_SHA"
+      - name: Send to the restricted release receiver
+        env:
+          DEPLOY_KEY: ${{ secrets.MANAGEMENT_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MANAGEMENT_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/deploy_key"
+          hosts="$RUNNER_TEMP/known_hosts"
+          trap 'rm -f "$key" "$hosts"' EXIT
+          printf '%s\n' "${DEPLOY_KEY:?}" > "$key"
+          printf '%s\n' "${KNOWN_HOSTS:?}" > "$hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          read -r digest _ < artifacts.sha256
+          { printf '%s %s\n' "$GITHUB_SHA" "$digest"; cat artifacts.tgz; } |
+            ssh -T -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" \
+              management-deploy@management.cuhkidm.com receive

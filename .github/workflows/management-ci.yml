@@ -75,6 +75,8 @@ jobs:
           cd ".local/edge/$GITHUB_SHA"
           sha256sum -c artifacts.sha256
           test "$(tar -xOzf artifacts.tgz REVISION)" = "$GITHUB_SHA"
+      - name: Test isolated release and recovery with the packaged files
+        run: python3 -B deploy/edge/test_receive.py
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: github.event_name == 'push'
         with:
