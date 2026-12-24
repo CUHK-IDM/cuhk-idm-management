@@ -22,7 +22,7 @@ const routes = [
           // V3：进入项目按角色跳到首页（项目经理、产品经理到总览，其他正式成员到我的任务，访客到看板）
           { path: '', name: 'ProjectLayout', component: () => import('@/v3/Home.vue') },
           { path: 'overview', name: 'Overview', component: () => import('@/v3/Overview.vue') },
-          { path: 'github', name: 'GitHubInbox', component: () => import('@/v3/GitHubInbox.vue') },
+          { path: 'github', name: 'GitHubInbox', redirect: to => ({ name: 'Outputs', params: to.params, query: { view: 'claims' } }) },
           { path: 'my', name: 'MyWork', component: () => import('@/v3/MyWork.vue') },
           { path: 'board', name: 'TaskBoard', component: () => import('@/v3/Board.vue') },
           { path: 'discussions/:topicId?', name: 'Discussions', component: () => import('@/v3/Discussions.vue') },

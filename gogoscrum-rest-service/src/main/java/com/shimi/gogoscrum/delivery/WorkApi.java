@@ -163,10 +163,49 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
     };
   }
 
+  /** 一轮一个报告。按实际录入人统计贡献，改派不覆盖历史执行人。 */
+  @GetMapping("/projects/{p}/output-feed")
+  public Map<String,Object> outputFeed(@PathVariable long p) {
+    a.readOutputs(p);
+    var reports = Access.out(d.db.queryForList("""
+        SELECT r.id,r.issue_id,r.round_no,r.concluded_at created_at,r.conclusion,
+          t.sprint_id,s.name sprint_name,t.name task_name,CONCAT(p.code,'-',t.code) task_code,
+          r.tester_id,u.nickname tester_name,JSON_LENGTH(r.case_snapshot) total,
+          cr.tester_id author_id,v.nickname author_name,COUNT(cr.case_id) executed,
+          SUM(cr.result='PASS') passed,SUM(cr.result='BLOCKED') blocked
+        FROM issue_test_round r JOIN issue t ON t.id=r.issue_id AND t.project_id=r.project_id
+        JOIN project p ON p.id=t.project_id LEFT JOIN sprint s ON s.id=t.sprint_id AND s.project_id=t.project_id
+        LEFT JOIN user u ON u.id=r.tester_id LEFT JOIN issue_case_result cr ON cr.round_id=r.id
+        LEFT JOIN user v ON v.id=cr.tester_id
+        WHERE r.project_id=? AND t.type<>'REQUIREMENT' AND COALESCE(t.sub_status,'')<>'CANCELLED'
+          AND r.concluded_at IS NOT NULL AND r.conclusion IN ('PASS','FAIL')
+        GROUP BY r.id,cr.tester_id,v.nickname
+        ORDER BY r.concluded_at DESC,r.id DESC
+        """,p));
+    return Map.of("outputs",tasks.outputs(p),"reports",reports);
+  }
+
+  @GetMapping("/projects/{p}/output-feed/reports/{id}")
+  public Map<String,Object> report(@PathVariable long p, @PathVariable long id) {
+    a.readOutputs(p);
+    var round = d.one("""
+        SELECT r.case_snapshot FROM issue_test_round r
+        JOIN issue t ON t.id=r.issue_id AND t.project_id=r.project_id
+        WHERE r.project_id=? AND r.id=? AND t.type<>'REQUIREMENT' AND COALESCE(t.sub_status,'')<>'CANCELLED'
+          AND r.concluded_at IS NOT NULL AND r.conclusion IN ('PASS','FAIL')
+        """,p,id);
+    var rows = d.db.queryForList("""
+        SELECT cr.case_id,cr.result,cr.actual,u.nickname tester_name
+        FROM issue_case_result cr LEFT JOIN user u ON u.id=cr.tester_id WHERE cr.round_id=?
+        """,id);
+    return Map.of("case_snapshot",TaskApi.parse(round.get("case_snapshot")),"results",Access.out(rows));
+  }
+
   /** 只读交付视图。从可见任务出发，零链接任务也保留，不加载需求、测试正文和附件。 */
   @GetMapping("/projects/{p}/output-summary")
   public Map<String,Object> outputSummary(@PathVariable long p) {
-    a.readOutputs(p);
+    var w = a.readOutputs(p);
+    allow(w.admin() || w.realPm() || w.has("LEAD"));
     var plan = sprints(p);
     var result = new LinkedHashMap<String,Object>();
     result.put("sprints",plan);
@@ -480,9 +519,12 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
         buckets.add("doing");
         if (returned || num(t.get("overdue_days")) > 0 || (due != null && due.toLocalDate().equals(today))) buckets.add("todo");
       }
-      if (us.equals("" + t.get("tester_id")) && Set.of("WAIT_TEST", "TESTING").contains(s)) buckets.add("test");
+      if (us.equals("" + t.get("tester_id")) && Set.of("WAIT_TEST", "TESTING").contains(s)) {
+        buckets.add("test");
+        if (due != null && !due.toLocalDate().isAfter(today)) buckets.add("todo");
+      }
       if (w.pm() && "WAIT_ARCHIVE".equals(s)) buckets.add("archive");
-      if (participant && Set.of("WAIT_TEST", "TESTING", "WAIT_ARCHIVE").contains(s)) buckets.add("waiting");
+      if (participant && buckets.isEmpty() && Set.of("WAIT_TEST", "TESTING", "WAIT_ARCHIVE").contains(s)) buckets.add("waiting");
       if (buckets.isEmpty()) continue;
       m.put("returned", returned);
       m.put("participant", participant);
@@ -501,6 +543,23 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
             .thenComparing(m -> TaskApi.time(m.get("due_time")), Comparator.nullsLast(Comparator.naturalOrder())));
     var o = new LinkedHashMap<String, Object>();
     o.put("tasks", out);
+    // 每项任务只计一次，测试完成以本人执行且本轮已出结论为准。
+    o.put("completed", Access.out(d.db.queryForList("""
+        SELECT t.id,CONCAT(p.code,'-',t.code) code,t.name,
+          IF(g.stage='DONE',t.archived_at,NULL) archived_at,x.tested_at,x.rounds,
+          GREATEST(COALESCE(x.tested_at,t.archived_at),COALESCE(t.archived_at,x.tested_at)) completed_at
+        FROM issue t JOIN project p ON p.id=t.project_id JOIN issue_group g ON g.id=t.issue_group_id
+        LEFT JOIN (
+          SELECT r.issue_id,MAX(r.concluded_at) tested_at,COUNT(DISTINCT r.id) rounds
+          FROM issue_test_round r JOIN issue_case_result cr ON cr.round_id=r.id
+          WHERE r.project_id=? AND cr.tester_id=? AND r.concluded_at IS NOT NULL
+          GROUP BY r.issue_id
+        ) x ON x.issue_id=t.id
+        WHERE t.project_id=? AND t.type<>'REQUIREMENT' AND COALESCE(t.sub_status,'')<>'CANCELLED'
+          AND (x.tested_at IS NOT NULL OR (g.stage='DONE' AND (t.owner_id=? OR EXISTS(
+            SELECT 1 FROM issue_collaborator c WHERE c.issue_id=t.id AND c.user_id=?))))
+        ORDER BY completed_at DESC,t.id DESC
+        """,p,u,p,u,u)));
     if (w.pm() || w.product() || !w.restricted() && w.formal()) {
       o.put(
           "requirements",

@@ -28,7 +28,7 @@ public class GitHubCaptureApi {
     return Access.out(d.db.queryForList("SELECT user_id,login,github_id,verified_at FROM github_identity WHERE project_id=?",p));
   }
 
-  public record Identity(String login, Long previousId) {}
+  public record Identity(String login, Long previousId, Long requestId) {}
 
   static String parseLogin(String raw) {
     String input=Objects.toString(raw,"").strip();
@@ -50,7 +50,7 @@ public class GitHubCaptureApi {
     String login=parseLogin(in.login());
     try {
       var profile=github.profile(login);
-      intake.identity(p,user,in.previousId(),profile.path("id").asLong(),profile.path("login").asText());
+      intake.identity(p,user,in.previousId(),profile.path("id").asLong(),profile.path("login").asText(),in.requestId());
     } catch(Failure e) {
       require(false,switch(e.state){
         case "LIMIT" -> "GitHub 限流，请约 "+Math.max(1,(e.delay+59)/60)+" 分钟后重试";
@@ -66,7 +66,7 @@ public class GitHubCaptureApi {
 
   @DeleteMapping("/identities/{user}")
   public void unbind(@PathVariable long p,@PathVariable long user,@RequestParam long previousId) {
-    intake.identity(p,user,previousId,null,null);
+    intake.identity(p,user,previousId,null,null,null);
   }
 
   public record Feed(String branch, boolean polling, Integer revision) {}
@@ -120,8 +120,44 @@ public class GitHubCaptureApi {
     }
   }
 
+  @PostMapping("/captures/{id}/claim")
+  @Transactional
+  public void claim(@PathVariable long p,@PathVariable long id) {
+    var w=a.formal(p);
+    var row=d.one("""
+        SELECT b.*,c.metadata->>'$.authorId' actor,c.metadata->>'$.login' login
+        FROM github_capture q JOIN github_repository_binding b ON b.id=q.binding_id
+        JOIN github_commit_cache c ON c.binding_id=b.id AND c.sha=q.sha
+        WHERE q.id=? AND b.project_id=? AND q.state='UNKNOWN'
+        """,id,p);
+    try { github.authorize(GitHubCommits.repo(row),w.user()); }
+    catch(Failure ex) { allow(false); }
+    String login=parseLogin(Objects.toString(row.get("login"),""));
+    String actor=Objects.toString(row.get("actor"),"");
+    require(actor.matches("[1-9][0-9]{0,17}"),"提交没有可核验的 GitHub 作者");
+    var member=d.one("SELECT id FROM project_member WHERE project_id=? AND user_id=? FOR UPDATE",p,w.user());
+    a.formal(p);
+    require(!d.any("SELECT 1 FROM github_identity WHERE project_id=? AND (user_id=? OR github_id=?) FOR UPDATE",
+        p,w.user(),actor),"账号已绑定，请刷新后核对");
+    require(!d.any("SELECT 1 FROM github_identity_request WHERE project_id=? AND user_id=?",p,w.user()),"已有申请待核实");
+    d.db.update("""
+        INSERT INTO github_identity_request(project_id,member_id,user_id,github_id,login) VALUES(?,?,?,?,?)
+        """,p,member.get("id"),w.user(),actor,login);
+    d.signal(p,"GITHUB",p);
+  }
+
+  @DeleteMapping("/requests/{id}")
+  @Transactional
+  public void dismiss(@PathVariable long p,@PathVariable long id) {
+    var w=a.readOutputs(p);
+    if(d.db.update("DELETE FROM github_identity_request WHERE id=? AND project_id=? AND (user_id=? OR ?)",
+        id,p,w.user(),a.managesMembers(w))!=1) throw conflict();
+    d.signal(p,"GITHUB",p);
+  }
+
   @GetMapping("/captures")
-  public Map<String,Object> inbox(@PathVariable long p,@RequestParam(defaultValue="false") boolean manage) {
+  public Map<String,Object> inbox(@PathVariable long p,@RequestParam(defaultValue="false") boolean manage,
+      @RequestParam(defaultValue="false") boolean unbound) {
     var w=a.readOutputs(p);
     if(manage) allow(a.managesMembers(w)||w.has("LEAD"));
     var rows=d.db.queryForList("""
@@ -136,7 +172,7 @@ public class GitHubCaptureApi {
         LEFT JOIN issue i ON i.id=q.issue_id AND i.project_id=p.id
         LEFT JOIN user u ON u.id=q.author_id
         WHERE b.project_id=?
-        """+(manage?"":" AND q.author_id=?")+" ORDER BY q.id DESC",
+        """+(manage?"":unbound?" AND (q.author_id=? OR (q.state='UNKNOWN' AND q.author_id IS NULL))":" AND q.author_id=?")+" ORDER BY q.id DESC",
         manage ? new Object[]{p} : new Object[]{p,w.user()});
     var permissions=new HashMap<Long,Boolean>();
     List<Map<String,Object>> list=new ArrayList<>();
@@ -148,6 +184,7 @@ public class GitHubCaptureApi {
         catch(Failure e) { return false; }
       });
       if(!readable) {
+        if(!manage && row.get("author_id")==null) continue;
         list.add(Map.of("id",row.get("id").toString(),"state","RESTRICTED","reason",
             "暂时无法核实仓库权限，已隐藏内容。系统将按计划重试。"));
         continue;
@@ -166,7 +203,11 @@ public class GitHubCaptureApi {
         ORDER BY i.id DESC
         """,p);
     tasks.removeIf(t-> manage ? !a.managesMembers(w) && !w.leadTeams().contains(num(t.get("team_id")==null?0:t.get("team_id"))) : !a.executes(w,t));
-    return Map.of("items",list,"tasks",Access.out(tasks),"bound",d.any(
+    var requests=Access.out(d.db.queryForList("""
+        SELECT r.id,r.login,r.user_id,u.nickname,r.created_at FROM github_identity_request r
+        JOIN user u ON u.id=r.user_id WHERE r.project_id=? AND (r.user_id=? OR ?) ORDER BY r.id DESC
+        """,p,w.user(),a.managesMembers(current)));
+    return Map.of("unavailable",permissions.containsValue(false),"requests",requests,"items",list,"tasks",Access.out(tasks),"bound",d.any(
         "SELECT 1 FROM github_identity WHERE project_id=? AND user_id=?",p,w.user()));
   }
 

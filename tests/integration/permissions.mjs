@@ -31,6 +31,16 @@ async function setRestricted(enabled) {
 // ---------- 开启按角色限制 ----------
 await setRestricted(true)
 const expect = async (c, path, body, method, status) => c.call(path, body, method, status)
+// 组长与产品经理不具有知识库代编权，开关关闭后规则不变。
+const article = await dev.call('/docs', { projectId:pid,name:'成员知识权限',content:'只读验证' })
+const articlePath = '/docs/' + article.id
+async function checkAuthor() {
+  for (const c of [lead,po,qa,guest]) {
+    await expect(c,articlePath,{...article, name:'不允许代编'},'POST',403)
+    await expect(c,articlePath,undefined,'DELETE',403)
+  }
+}
+await checkAuthor()
 // 需求
 await expect(dev, root + '/requirements', undefined, 'GET', 403)
 await expect(qa, root + '/requirements', undefined, 'GET', 403)
@@ -79,10 +89,11 @@ await po.call(root + '/timeline')
 // 菜单
 const menus = async (c) => (await c.call(root + '/me')).menus
 assert.deepEqual(await menus(guest), ['board', 'tasks', 'cases', 'discussions', 'knowledge'])
-for (const path of ['/outputs', '/output-summary', '/github/commits']) {
+for (const path of ['/outputs', '/output-feed', '/output-feed/reports/1', '/output-summary', '/github/commits']) {
   await expect(guest, root + path, undefined, 'GET', 403)
 }
-assert(Array.isArray((await dev.call(root + '/output-summary')).tasks))
+await expect(dev, root + '/output-summary', undefined, 'GET', 403)
+assert(Array.isArray((await dev.call(root + '/output-feed')).reports))
 assert((await menus(dev)).includes('outputs'))
 assert((await menus(dev)).includes('cases'))
 assert.deepEqual(await guest.call(root+'/case-targets'),[])
@@ -99,6 +110,8 @@ console.log('按角色限制：需求、任务、执行、编辑、取消、总�
 
 // ---------- 关闭按角色限制 ----------
 await setRestricted(false)
+await checkAuthor()
+await dev.call(articlePath,undefined,'DELETE')
 // 关闭角色限制也不能获得关联仓库的权限，非法地址不得触发外部请求。
 const github = root + '/github'
 assert.deepEqual(await pm.call(github + '/repositories'), [])

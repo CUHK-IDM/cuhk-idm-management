@@ -23,7 +23,7 @@ try {
   await dev.call(path, { repository: repo }, 'POST', 403)
   await pm.call(path, { repository: 'https://other.example/owner/repo' }, 'POST', 422)
   const page = await session(0)
-  await page.goto(base + 'outputs')
+  await page.goto(base + 'details')
   await page.getByRole('button', { name: '关联 GitHub 仓库' }).click()
   if (!(await pm.call(path)).length) {
     assert.deepEqual(await dev.call(query), {})

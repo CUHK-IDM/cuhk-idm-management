@@ -1,5 +1,5 @@
 <script setup>
-// 测试用例页签（7.3）：创建者、项目经理、本组组长可以增删改；测试人在测试中可以补充用例并加入本轮。
+// 测试用例页签（7.3）：创建者、项目经理、本组组长可以增删改；指定测试人在待测试或测试中可以补充用例并加入本轮。
 import { ref, watch, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessageBox } from 'element-plus'

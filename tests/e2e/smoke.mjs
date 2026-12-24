@@ -17,7 +17,8 @@ async function checkBrand(page) {
 try {
   const pm = await api(0)
   await restrict(pm, true)
-  const task = await seedTask(pm, '浏览器冒烟任务')
+  const taskName = '浏览器冒烟任务' + Date.now()
+  const task = await seedTask(pm, taskName)
   const a = await session()
   // 进入项目按角色跳转：项目经理到总览
   await a.goto(base)
@@ -25,7 +26,7 @@ try {
   await a.getByText('迭代进度').first().waitFor()
   await a.locator('.gantt').waitFor()
   await checkBrand(a)
-  assert(await a.locator('.gantt').getByText('浏览器冒烟任务').count(), '甘特图显示任务')
+  assert(await a.locator('.gantt').getByText(taskName).count(), '甘特图显示任务')
   await a.screenshot({ path: '.local/overview.png', fullPage: true })
   const menu = (await a.locator('.left-menu .el-menu-item').allInnerTexts()).map((x) => x.trim())
   console.log('PM menu', menu.join(' / '))
@@ -41,7 +42,7 @@ try {
   await a.screenshot({ path: '.local/board.png' })
 
   // 点击卡片打开抽屉，地址带 ?task=，页面不重建
-  await a.locator('.card').filter({ hasText: '浏览器冒烟任务' }).first().click()
+  await a.locator('.card').filter({ hasText: taskName }).first().click()
   await drawer(a).getByText('任务时间轴').waitFor()
   assert.equal(new URL(a.url()).searchParams.get('task'), task.id, a.url())
   await drawer(a).getByText('测试用例 (1)').waitFor()

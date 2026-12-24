@@ -15,10 +15,8 @@ onMounted(() => {
     resetProjectSession()
     store.remove('user')
     store.remove('loginPageRememberMeFlag')
-    router.push({ name: 'Homepage' })
     document.querySelector('html').classList.remove('dark')
-
-    // Refresh the csrf token for next login or registration
+    if (router.currentRoute.value.name === 'Logout') router.replace({ name: 'Homepage' })
     userApi.csrf()
   })
 })

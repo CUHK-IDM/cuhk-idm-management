@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { taskReport, memberReport, testLabel } from '../../gogoscrum-web-client/src/v3/outputReport.js'
+import { taskReport, testLabel } from '../../gogoscrum-web-client/src/v3/outputReport.js'
+
+import { contributions, records } from '../../gogoscrum-web-client/src/v3/outputFeed.js'
 
 const first = '1585299530750930944'
 const second = '1585299530750930945'
@@ -30,23 +32,26 @@ describe('项目成果统计', () => {
     expect(testLabel(t.latest)).toBe('待测试')
     expect(other.missing).toBe(false)
     expect(other.record).toBe('执行中')
-    expect(taskReport({ ...data, rounds: [{ ...data.rounds[0], conclusion: 'PASS' }] })[0].record).toBe('本轮未记录')
+    expect(taskReport({ ...data, rounds: [{ ...data.rounds[0], conclusion: 'PASS' }] })[0].record).toBe('本轮未选成果')
   })
   it('本轮选定受限成果仍计数，新链接不继承旧测试结论', () => {
     const [t] = taskReport({ ...data, rounds: data.rounds.slice(1) })
-    expect(t.record).toBe('本轮已关联')
+    expect(t.record).toBe('本轮已选成果')
     expect(t.extra).toBe(1)
     expect(t.latest.items.map((x) => x.id)).toEqual(['o'])
     expect(t.latest.executed).toBe(3)
     expect(t.latest.blocked).toBe(1)
   })
-  it('负责人、完成人和实际测试人分别计数，点击成员指标可追溯原任务', () => {
-    const members = memberReport(taskReport(data))
-    const row = (id) => members.find((m) => m.id === id)
-    expect(row('a').metrics).toMatchObject({ owned: 2, submitted: 1, missing: 1, delivered: 0 })
-    expect(row('b').metrics.delivered).toBe(1)
-    expect(row('c').metrics).toMatchObject({ tested: 1, cases: 2 })
-    expect(row('d').metrics).toMatchObject({ tested: 1, cases: 1 })
-    expect([...row('d').drill.tested]).toEqual([first])
+  it('按时间倒序展示，按登记人和测试执行人统计，共同执行一轮只生成一份报告', () => {
+    const rows = records({
+      outputs: data.outputs.map(o => ({...o, created_at: '2026-12-21'})),
+      reports: data.executions.map(x => ({
+        ...x, id: x.round_id, author_id: x.tester_id, created_at: '2026-12-22', conclusion: 'FAIL'
+      }))
+    })
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toMatchObject({type:'REPORT', passed:2, executed:3, blocked:1})
+    const members = contributions(rows)
+    expect(members.map(m => [m.id, m.links, m.reports])).toEqual([['b',2,0],['c',0,1],['d',0,1]])
   })
 })

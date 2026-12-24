@@ -127,6 +127,10 @@ function openIntent(k) {
   else open(k)
 }
 async function submit() {
+  if (dlg.value === 'complete' && form.mode === 'pick' && !form.testerId) {
+    ElMessage.warning('请选择测试人')
+    return
+  }
   busy.value = true
   const k = dlg.value
   let ok = false
@@ -333,11 +337,11 @@ const editOpen = ref(false)
               <el-radio value="pick">指定测试人</el-radio>
             </el-radio-group>
             <div class="muted block">
-              <template v-if="!testerOptions.autoAvailable">项目中没有可分配的测试人员，请指定。</template>
+              <template v-if="!testerOptions.autoAvailable">暂无独立测试人员，可指定本任务的开发人员自测。</template>
               <template v-else-if="form.mode === 'auto'">将分配给 {{ testerOptions.auto.nickname }}（当前待测 {{ testerOptions.auto.load_count }} 项）。从测试角色中选择待测任务最少的人，不会分给本任务的参与者。</template>
             </div>
             <el-select v-if="form.mode === 'pick'" v-model="form.testerId" filterable placeholder="选择测试人" style="width: 100%; margin-top: 6px">
-              <el-option v-for="o in testerOptions.options" :key="o.user_id" :label="o.nickname + '（待测 ' + o.load_count + '）' + (o.participant ? ' · 本任务参与者' : '')" :value="o.user_id" />
+              <el-option v-for="o in testerOptions.options" :key="o.user_id" :label="o.nickname + '（待测 ' + o.load_count + '）' + (o.participant ? ' · 自测' : '')" :value="o.user_id" />
             </el-select>
           </el-form-item>
         </template>
@@ -353,7 +357,7 @@ const editOpen = ref(false)
         <template v-else-if="dlg === 'tester'">
           <el-form-item label="新测试人" required>
             <el-select v-model="form.testerId" filterable placeholder="选择测试人" style="width: 100%">
-              <el-option v-for="o in testerOptions.options.filter((x) => x.user_id !== t.tester_id)" :key="o.user_id" :label="o.nickname + '（待测 ' + o.load_count + '）'" :value="o.user_id" />
+              <el-option v-for="o in testerOptions.options.filter((x) => x.user_id !== t.tester_id)" :key="o.user_id" :label="o.nickname + '（待测 ' + o.load_count + '）' + (o.participant ? ' · 自测' : '')" :value="o.user_id" />
             </el-select>
           </el-form-item>
           <el-form-item label="改派原因" required>

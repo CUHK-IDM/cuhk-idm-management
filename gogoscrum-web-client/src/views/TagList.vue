@@ -1,5 +1,9 @@
+<style scoped>
+.tag-help { color: var(--el-text-color-regular); line-height: 1.6; margin: 0 0 16px; font-size: 14px; }
+</style>
 <template>
   <div class="tag-list-page page">
+    <p class="tag-help">标签用于旧版工作项的分类和筛选。当前任务与需求未接入标签，紧急程度和阻塞状态请在任务中维护。</p>
     <el-alert v-if="conflicts.length" :closable="false" type="warning" title="请核对以下旧标签">
       旧标签与优先级不一致，或没有对应的阻塞记录。请打开卡片核对后再移除旧标签。
       <p v-for="row in conflicts" :key="row.id+row.label">

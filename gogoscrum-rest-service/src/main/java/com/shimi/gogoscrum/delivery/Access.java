@@ -48,6 +48,11 @@ public class Access {
       return eff("PM");
     }
 
+    /** 知识库管理仅认真实项目经理和系统管理员。关闭分级也不扩大修改范围。 */
+    public boolean editsKnowledge(Object creator) {
+      return admin || realPm() || (formal() && is(creator, user));
+    }
+
     public boolean product() {
       return eff("PRODUCT");
     }
@@ -265,8 +270,7 @@ SELECT 1 FROM project_member m WHERE m.project_id=? AND (
     if (w.pm()) return true;
     if (!w.formal()) return false;
     if (!w.restricted()) return true;
-    return is(t.get("tester_id"), w.user())
-        && !participant(num(t.get("id")), w.user(), t.get("owner_id"));
+    return is(t.get("tester_id"), w.user());
   }
 
   public boolean assignsTester(Who w, Map<String, Object> t) {

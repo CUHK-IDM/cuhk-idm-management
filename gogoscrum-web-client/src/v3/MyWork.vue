@@ -22,13 +22,14 @@ const BUCKETS = [
   ['doing', '我在做', '我负责或协助的未完成任务', 'primary'],
   ['test', '待我测试', '分配给我的待测试和测试中任务', 'purple'],
   ['archive', '待我归档', '测试已通过，等待归档', 'success'],
-  ['waiting', '等待他人', '已确认完成，等待测试或归档', 'info']
+  ['waiting', '等待他人', '已确认完成，等待测试或归档', 'info'],
+  ['completed', '已完成', '已归档或完成测试的任务（去重）', 'success']
 ]
 const visibleBuckets = computed(() =>
   BUCKETS.filter(([k]) => (k === 'archive' ? me.value.can?.pm : k === 'test' ? me.value.can?.tester || count(k) : true))
 )
-const count = (k) => (data.value?.tasks || []).filter((t) => t.buckets.includes(k)).length
-const shown = computed(() => (data.value?.tasks || []).filter((t) => (bucket.value ? t.buckets.includes(bucket.value) : !t.buckets.every((b) => b === 'waiting'))))
+const count = (k) => k === 'completed' ? data.value?.completed?.length || 0 : (data.value?.tasks || []).filter((t) => t.buckets.includes(k)).length
+const shown = computed(() => bucket.value === 'completed' ? data.value.completed : (data.value?.tasks || []).filter((t) => (bucket.value ? t.buckets.includes(bucket.value) : !t.buckets.every((b) => b === 'waiting'))))
 const waiting = computed(() => (bucket.value ? [] : (data.value?.tasks || []).filter((t) => t.buckets.every((b) => b === 'waiting'))))
 const hello = computed(() => {
   const h = new Date().getHours()
@@ -39,7 +40,10 @@ const days = computed(() => Array.from({ length: 14 }, (_, i) => dayjs().startOf
 const onDay = (d) => {
   const out = []
   for (const t of data.value?.tasks || []) {
-    if (t.due_time && dayjs(t.due_time).isSame(d, 'day') && ['TODO', 'DEV'].includes(t.status)) out.push({ kind: 'due', t, text: t.name })
+    if (t.due_time && dayjs(t.due_time).isSame(d, 'day') && t.buckets.some(k => ['doing','test','archive'].includes(k))) {
+      const prefix = t.buckets.includes('test') ? '测试 · ' : t.buckets.includes('archive') ? '归档 · ' : ''
+      out.push({ kind: 'due', t, text: prefix + t.name })
+    }
     for (const n of t.nodes || []) if (!n.done_at && dayjs(n.planned_date).isSame(d, 'day')) out.push({ kind: 'node', t, text: n.name })
   }
   for (const r of data.value?.requirements || []) if (r.design_due && dayjs(r.design_due).isSame(d, 'day')) out.push({ kind: 'req', r, text: r.name })
@@ -64,6 +68,7 @@ const nodeText = (t) => {
 }
 const role = (t) => {
   const self = me.value.userId
+  if (t.participant && t.tester_id === self) return '开发与自测'
   if (t.owner_id === self) return '负责'
   if ((t.collaborator_ids || []).includes(self)) return '协助'
   if (t.tester_id === self) return '测试'
@@ -73,7 +78,7 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
 </script>
 <template>
   <Page :title="hello" :caption="data ? '你在本项目的角色：' + (data.roles || []).map((r) => ROLE[r]).join('、') + (overdueCount ? '。有 ' + overdueCount + ' 项任务已延期，请优先处理' : '') : ''">
-    <template #actions><el-button icon="Connection" @click="$router.push({name:'GitHubInbox'})">我的 GitHub 提交</el-button></template>
+    <template #actions><el-button v-if="me.menus?.includes('outputs')" @click="$router.push({name:'Outputs',query:{mine:'1'}})">我的成果</el-button></template>
     <div v-if="data">
       <div class="buckets">
         <div v-for="[k, name, tip, color] in visibleBuckets" :key="k" class="bucket" :class="[color, { on: bucket === k }]" role="button" tabindex="0" :title="tip" @click="bucket = bucket === k ? '' : k" @keydown.enter="bucket = bucket === k ? '' : k">
@@ -98,12 +103,13 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
           <div v-for="d in days" :key="d.valueOf()" class="dc" :class="{ we: d.day() === 0 || d.day() === 6, today: d.isSame(dayjs(), 'day') }">
             <div class="dh">{{ d.isSame(dayjs(), 'day') ? '今天' : d.format('M/D') }}<small>{{ '日一二三四五六'[d.day()] }}</small></div>
             <div v-for="(it, i) in onDay(d)" :key="i"
-                 class="di" :class="it.kind" :title="it.text"
+                 class="di" :class="it.kind" :title="it.t ? codeLabel(it.t.code) + ' · ' + it.text : it.text"
                  @click="it.t ? open(it.t) : router.push('/projects/' + p + '/requirements/' + it.r.id)">
               <i v-if="it.kind === 'due'" class="di-dot" :style="{ background: STATUS[it.t?.status]?.color }" />
               <i v-else-if="it.kind === 'node'" class="di-diamond" />
               <i v-else class="di-req" />
-              <span>{{ it.text }}</span>
+              <span v-if="it.kind === 'due'"><strong>{{ codeLabel(it.t.code).split('-').pop() }}</strong>{{ it.text }}</span>
+              <span v-else>{{ it.text }}</span>
             </div>
           </div>
         </div>
@@ -112,6 +118,12 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
       <h3 class="list-title">{{ bucket ? BUCKETS.find((b) => b[0] === bucket)[1] : '我的任务' }} <span class="muted">{{ shown.length }} 项</span></h3>
       <el-empty v-if="!shown.length" :description="bucket ? '这里没有任务' : '手上没有任务，可以休息一下'" :image-size="80" />
       <article v-for="t in shown" :key="t.id" class="tc" :class="{ returned: t.returned }" @click="open(t)">
+        <div v-if="bucket === 'completed'" class="tc-main">
+          <div class="tc-name">{{ codeLabel(t.code) }} · {{ t.name }}</div>
+          <div v-if="t.tested_at" class="tc-sub">已完成 {{ t.rounds }} 轮测试 · 最近一次 {{ full(t.tested_at) }}</div>
+          <div v-if="t.archived_at" class="tc-sub">任务已归档 · {{ full(t.archived_at) }}</div>
+        </div>
+        <template v-else>
         <div class="tc-main">
           <div class="tc-top">
             <span class="code">{{ codeLabel(t.code, 'TASK') }}</span>
@@ -133,6 +145,7 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
           <div class="sname" :style="{ color: STATUS[t.status]?.color }">{{ STATUS[t.status]?.name }}</div>
           <el-button :type="main(t)[1] ? 'primary' : ''" size="small" @click.stop="open(t, main(t)[1])">{{ main(t)[0] }}</el-button>
         </div>
+        </template>
       </article>
       <template v-if="waiting.length">
         <h3 class="list-title">等待他人 <span class="muted">{{ waiting.length }} 项，已确认完成</span></h3>
@@ -166,7 +179,7 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
 .bucket.danger { color: var(--el-color-danger); background: var(--el-color-danger-light-9); }
 .bucket.primary { color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .bucket.purple { color: #7347c9; background: #7347c914; }
-.bucket.success { color: var(--el-color-success); background: var(--el-color-success-light-9); }
+.bucket.success { color: #247347; background: var(--el-color-success-light-9); }
 .bucket.info { color: var(--el-text-color-regular); }
 .bn { font-size: 13px; font-weight: 600; }
 .bv { font-size: 30px; font-weight: 700; margin: 4px 0; }
@@ -180,7 +193,10 @@ h3 { font-size: 15px; margin: 0 0 12px; }
 .rn { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
 .days { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px; overflow-x: auto; }
 .dc { min-width: 60px; background: var(--el-fill-color-lighter); border-radius: 6px; padding: 5px; min-height: 60px; }
-.dc.we { opacity: 0.6; }
+.dc.we .dh { color: var(--el-text-color-secondary); }
+.di.due { color: var(--el-text-color-regular); align-items: flex-start; }
+.di.due strong { display: block; color: var(--el-text-color-primary); }
+.di.due .di-dot { margin-top: 4px; }
 .dc.today { background: var(--el-color-primary-light-9); outline: 1px solid var(--el-color-primary-light-5); }
 .dh { font-size: 12px; font-weight: 600; margin-bottom: 4px; white-space: nowrap; }
 .dh small { font-weight: normal; margin-left: 2px; color: var(--el-text-color-secondary); }

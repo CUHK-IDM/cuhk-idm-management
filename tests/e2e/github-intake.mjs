@@ -92,7 +92,7 @@ try {
   assert.equal(task.outputs.length, 1)
   assert.equal(task.outputs[0].author_id, String(dev.user.id))
   assert((await dev.call('/tasks/' + t.id + '/timeline')).some((x) => x.kind === 'GITHUB'))
-  assert((await qa.call(root + '/output-summary')).outputs.some((x) => x.id === task.outputs[0].id))
+  assert((await qa.call(root + '/output-feed')).outputs.some((x) => x.id === task.outputs[0].id))
   const claim = { revision: pending.revision, action: 'LINK', taskId: t.id }
   await qa.call(inbox + '/' + pending.id, claim, 'POST', 403)
   await dev.call(inbox + '/' + pending.id, claim)
@@ -106,14 +106,18 @@ try {
   })
   assert.equal((await dev.call('/tasks/' + t.id)).outputs.length, 1)
   assert.equal((await dev.call('/tasks/' + t2.id)).outputs.length, 1)
-  await pm.call(
-    identities + '/' + qa.user.id,
-    {
-      login: 'fixture-test',
-      previousId: (await pm.call(identities)).find((x) => x.user_id === String(qa.user.id))?.github_id
-    },
-    'PUT'
-  )
+  const pool = await qa.call(inbox + '?unbound=true')
+  assert(pool.items.every(row => row.state === 'UNKNOWN'))
+  const unbound = pool.items.find(row => row.commit.login === 'fixture-test')
+  await qa.call(inbox + '/' + unbound.id + '/claim', {})
+  const request = (await pm.call(inbox)).requests.find(row => row.user_id === String(qa.user.id))
+  assert.equal(request.login, 'fixture-test')
+  assert.equal((await qa.call(inbox)).bound, false)
+  assert.equal((await dev.call(inbox)).requests.length, 0)
+  const confirm = { login: request.login, requestId: request.id }
+  await qa.call(identities + '/' + qa.user.id, confirm, 'PUT', 403)
+  await pm.call(identities + '/' + qa.user.id, confirm, 'PUT')
+  assert(!(await pm.call(inbox)).requests.some(r => r.id === request.id))
   assert.equal((await waitForResult(qa, 1))[0].state, 'PENDING')
   assert.equal((await pm.call(url + '/backfill', {})).added, 1)
   assert.equal((await pm.call(url + '/backfill', {})).added, 0)
@@ -137,6 +141,16 @@ try {
   await page.goto(base + 'github')
   await page.getByText('项目提交', { exact: true }).click()
   await page.getByText('自动归集提交', { exact: false }).first().waitFor()
+  // 模拟上个账号的请求在新用户进入项目后才返回 401。
+  let release
+  const held = new Promise(resolve => { release = resolve })
+  await page.route('**/github/captures?*', async route => {
+    await held
+    await route.fulfill({status:401,json:{}})
+  }, {times:1})
+  const loading = page.waitForRequest(r => r.url().includes('/github/captures?'))
+  await page.getByRole('button',{name:'刷新', exact:true}).click()
+  await loading
   await page.locator('.current-user-info').click()
   await page.getByText('退出登录', { exact: true }).click()
   await page.locator('a[href="/login"]').first().click()
@@ -150,7 +164,8 @@ try {
   await page.locator('.login-form input[type=password]').fill(users[1].password)
   await page.locator('.btn-login').click()
   await page.locator('.left-menu').waitFor()
-  for (let i = 0; i < 12; i++) {
+  release()
+  for (let i = 0; i < 14; i++) {
     assert(!/项目总览|需求|项目设置/.test(await page.locator('.left-menu').innerText()))
     await page.waitForTimeout(100)
   }

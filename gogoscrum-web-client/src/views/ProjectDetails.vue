@@ -109,6 +109,13 @@
         </details>
       </div>
     </el-form>
+    <div v-if="access.can.manageSettings" class="repository-option">
+      <span>代码仓库</span>
+      <div>
+        <GitHubRepositories />
+        <p>管理仓库、采集分支与同步方式。成员账号在「成员与小组」中绑定。</p>
+      </div>
+    </div>
     <div :class="isInMobile ? '100%' : 'w-480px'">
       <div class="mt-50px w-full flex">
         <div class="flex ml-auto">
@@ -135,6 +142,8 @@
 </template>
 
 <script>
+import { useMe } from '@/v3/core'
+import GitHubRepositories from '@/v3/GitHubRepositories.vue'
 import { projectApi } from '@/api/project.js'
 import uploader from '@/utils/uploader.js'
 import utils from '@/utils/util.js'
@@ -145,7 +154,11 @@ import MemberSelector from '@/components/common/MemberSelector.vue'
 
 export default {
   name: 'ProjectDetails',
+  setup() {
+    return { access: useMe() }
+  },
   components: {
+    GitHubRepositories,
     TransferProjectDialog,
     Avatar,
     MemberSelector
@@ -383,6 +396,17 @@ export default {
 </script>
 
 <style lang="less">
+.project-details-page .repository-option {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  max-width: 480px;
+  font-size: 14px;
+  color: var(--el-text-color-regular);
+  > span { flex: 0 0 88px; text-align: right; }
+  p { margin: 6px 0; font-size: 12px; line-height: 1.6; color: var(--el-text-color-secondary); }
+  @media (max-width: 600px) { flex-direction: column; > span { flex: auto; } }
+}
 .project-details-page {
   .date-range {
     .el-form-item__content {

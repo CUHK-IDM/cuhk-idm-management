@@ -75,6 +75,7 @@ async function remove(i) {
   if (!ok) return
   await del(url + '/' + i.id, { params: { revision: i.revision } })
   await load()
+  emit('changed')
 }
 async function copy(row) {
   const text = row.url + (row.accessCode ? '\n提取码 ' + row.accessCode : '')
@@ -93,6 +94,8 @@ async function copy(row) {
 </script>
 <template>
   <div class="delivery-tools">
+    <el-input v-model="keyword" clearable prefix-icon="Search" placeholder="搜索网盘链接名称"
+      style="width: min(100%, 270px)" @input="load(true)" />
     <span class="delivery-muted">{{ total }} 项</span>
   </div>
   <el-table v-loading="loading" :data="rows" :empty-text="keyword ? '没有匹配的链接' : '还没有网盘链接'">
@@ -116,8 +119,8 @@ async function copy(row) {
       <template #default="{ row }">
         <div class="link-actions">
           <el-button link type="primary" @click="copy(row)">复制链接</el-button>
-          <el-button v-if="writable" link @click="edit(row)">编辑</el-button>
-          <el-button v-if="writable" link type="danger" @click="remove(row)">移除</el-button>
+          <el-button v-if="row.canEdit" link @click="edit(row)">编辑</el-button>
+          <el-button v-if="row.canEdit" link type="danger" @click="remove(row)">移除</el-button>
         </div>
       </template>
     </el-table-column>

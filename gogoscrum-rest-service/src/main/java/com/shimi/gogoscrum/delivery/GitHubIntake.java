@@ -26,14 +26,18 @@ public class GitHubIntake {
   }
 
   @Transactional
-  public void identity(long p,long user,Long previous,Long next,String login) {
+  public void identity(long p,long user,Long previous,Long next,String login,Long requestId) {
     allow(a.managesMembers(a.read(p)));
     var member=d.one("SELECT id,role FROM project_member WHERE project_id=? AND user_id=? FOR UPDATE",p,user);
     require(next==null || a.who(p,user,false).formal(),"只能绑定在职正式成员");
     var bound=d.db.queryForList("SELECT github_id FROM github_identity WHERE project_id=? AND user_id=?",Long.class,p,user);
     if(!Objects.equals(previous,bound.isEmpty()?null:bound.getFirst())) throw conflict();
+    if(requestId!=null && (previous!=null || !d.any("""
+        SELECT 1 FROM github_identity_request WHERE id=? AND project_id=? AND user_id=? AND github_id=? FOR UPDATE
+        """,requestId,p,user,next))) throw conflict();
     d.db.update("DELETE FROM github_identity WHERE project_id=? AND user_id=?",p,user);
     if(next!=null) {
+      d.db.update("DELETE FROM github_identity_request WHERE project_id=? AND (user_id=? OR github_id=?)",p,user,next);
       d.db.update("""
         INSERT INTO github_identity(project_id,member_id,user_id,github_id,login,verified_by) VALUES(?,?,?,?,?,?)
         """,p,member.get("id"),user,next,login,d.uid());

@@ -87,7 +87,8 @@ await api('/docs/' + doc.id, {
   ...doc,
   content: '<p>按财务时区筛选已支付订单。校验导出权限及金额，空结果保留表头。</p>'
 })
-await dev.call('/docs/' + doc.id, doc, 'POST', 409)
+await api('/docs/' + doc.id, doc, 'POST', 409)
+await dev.call('/docs/' + doc.id, doc, 'POST', 403)
 console.log('account permissions + optimistic concurrency OK')
 const path = '/files/token?fileName=guide.txt&projectId=' + p + '&targetType=PROJECT_FILE'
 if (!fs.existsSync('.local/upload')) {
@@ -119,6 +120,30 @@ const folders = (await api(know)).folders
 assert.equal(folders.length, 7)
 const currentDoc = await api('/docs/' + doc.id)
 const f = (await api(know + '?keyword=验收说明')).items[0]
+assert.equal(f.canEdit,true)
+await qa.call('/files',{name:'重复文件',projectId:p,folder:false,storageProvider:'LOCAL',
+  targetType:'PROJECT_FILE',fullPath:f.full_path},'POST',422)
+assert.equal((await qa.call(know + '?keyword=验收说明')).items[0].canEdit,false)
+await qa.call(know + '/' + f.kind + '/' + f.id,{name:'不应更名'},'PUT',403)
+await qa.call('/files/' + f.id,{name:'不应更名',projectId:p},'PUT',403)
+await qa.call('/files/' + f.id,undefined,'DELETE',403)
+await qa.call('/files?path='+encodeURIComponent(f.full_path),undefined,'DELETE',403)
+assert.equal(await qa.call(download), 'OMS regression sample')
+const own = await qa.call('/docs',{name:'权限验证文档',projectId:p,content:'原始内容'})
+const docPath = '/docs/'+own.id
+await dev.call(docPath,{...own,content:'不应保存',createdBy:dev.user},'POST',403)
+await dev.call(docPath+'/public',{},'POST',403)
+await dev.call(docPath+'/public',undefined,'DELETE',403)
+await dev.call(docPath,undefined,'DELETE',403)
+await dev.call(know+'/DOC/'+own.id,{name:'不应移动',revision:own.revision,folderId:currentDoc.folderId},'PUT',403)
+const edited = await qa.call(docPath,{...own,content:'作者编辑'})
+const managed = await api(docPath,{...edited,content:'管理者编辑'})
+assert.equal(String(managed.createdBy.id),String(qa.user.id))
+await qa.call(docPath,undefined,'DELETE')
+const folder = await qa.call('/files',{projectId:p,targetType:'PROJECT_FILE',folder:true,name:'用户目录'})
+await dev.call(know+'/FOLDER/'+folder.id,{name:'尝试移动目录'},'PUT',403)
+await qa.call(know+'/FOLDER/'+folder.id,{name:'本人目录'},'PUT')
+await api('/files/'+folder.id,undefined,'DELETE')
 await api(know + '/' + f.kind + '/' + f.id, { name: f.name, folderId: currentDoc.folderId }, 'PUT')
 assert.equal((await api(know + '?folderId=' + currentDoc.folderId)).items.length, 2)
 await api(know + '/FOLDER/' + folders[0].id, { folderId: folders[0].id, name: 'loop' }, 'PUT', 422)
@@ -235,10 +260,13 @@ assert.equal(savedLink.id, createdLink.id)
 assert.equal(savedLink.accessCode, shared.accessCode)
 assert.equal(savedLink.url, shared.url)
 const editUrl = links + '/' + createdLink.id
-await qa.call(editUrl, { ...shared, name: '已更新', revision: 0 }, 'PUT')
+assert.equal(savedLink.canEdit,false)
+await qa.call(editUrl,{...shared,revision:0},'PUT',403)
+await qa.call(editUrl+'?revision=0',undefined,'DELETE',403)
+await dev.call(editUrl, { ...shared, name: '已更新', revision: 0 }, 'PUT')
 await dev.call(editUrl, { ...shared, revision: 0 }, 'PUT', 409)
 await dev.call(editUrl + '?revision=0', undefined, 'DELETE', 409)
-await ops.call(editUrl + '?revision=1', undefined, 'DELETE')
+await api(editUrl + '?revision=1', undefined, 'DELETE')
 assert.equal((await dev.call(links)).items.length, 0)
 console.log('shared links, revision checks, invalid URLs and removals OK')
 

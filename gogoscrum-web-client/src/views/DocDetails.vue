@@ -8,7 +8,7 @@
         <el-button
           text
           type="primary"
-          :disabled="!project.isDeveloper"
+          v-if="canEdit"
           @click="editDoc"
           icon="Edit"
           class="text-icon-btn">
@@ -17,7 +17,7 @@
       </div>
 
       <div class="flex items-center right-part">
-        <DocPublicAccessPop :doc="doc">
+        <DocPublicAccessPop v-if="canEdit" :doc="doc">
           <template #reference>
             <el-switch
               v-model="doc.publicAccess"
@@ -27,16 +27,7 @@
           </template>
         </DocPublicAccessPop>
 
-        <!-- <el-popover :content="$t('docView.msg.publicAccessTip')" placement="top">
-          <template #reference>
-            <el-switch
-              v-model="doc.publicAccess"
-              size="small"
-              :active-text="$t('docView.msg.allowPublicAccess')"
-              @change="updatePublicAccess" />
-          </template>
-          
-        </el-popover> -->
+        <span v-if="doc.id && !canEdit" class="delivery-muted">只读 · 仅作者、项目经理和管理员可编辑</span>
       </div>
     </div>
     <div class="main">
@@ -90,11 +81,15 @@ import { docApi } from '@/api/doc.js'
 import Tinymce from '@/components/common/Tinymce.vue'
 import { ElNotification } from 'element-plus'
 import utils from '@/utils/util'
+import { useMe } from '@/v3/core'
 import DocPublicAccessPop from '@/components/doc/DocPublicAccessPop.vue'
 import Avatar from '@/components/common/Avatar.vue'
 
 export default {
   name: 'DocDetails',
+  setup() {
+    return { access: useMe() }
+  },
   components: {
     Tinymce,
     DocPublicAccessPop,
@@ -102,8 +97,6 @@ export default {
   },
   data() {
     return {
-      project: {},
-      editing: false,
       categories:[],doc: {
         projectId: this.$route.params.projectId,
         name: '',
@@ -120,6 +113,15 @@ export default {
     }
   },
   computed: {
+    canEdit() {
+      if (String(this.doc.projectId) !== String(this.$route.params.projectId)) return false
+      if (this.$route.params.docId !== 'new' && !this.doc.id) return false
+      return this.access.can.manageSettings || (this.access.can.formal &&
+        (!this.doc.id || String(this.doc.createdBy?.id) === this.access.userId))
+    },
+    editing() {
+      return this.canEdit && (this.$route.params.docId === 'new' || this.$route.query.type === 'edit')
+    },
     docModified() {
       return this.originDoc.categoryId!=this.doc.categoryId || this.originDoc.name != this.doc.name || this.originDoc.content != this.doc.content
     }
@@ -127,35 +129,25 @@ export default {
   created() {
     if(this.$route.params.docId==='new')this.doc.folderId=this.$route.query.folder||null
     const docId = this.$route.params.docId
-    this.editing = docId === 'new' || this.$route.query.type === 'edit'
     if (docId !== 'new') {
       this.getDoc(docId)
     }
   },
-  mounted() {
-    this.project = this.$store.get('project')
-
-    if (this.editing) {
-      this.$refs.docTitleInput.focus()
-      this.autoSave()
-
-      if (document.addEventListener) {
-        document.addEventListener('fullscreenchange', this.quitFullscreen)
-        document.addEventListener('mozfullscreenchange', this.quitFullscreen)
-        document.addEventListener('MSFullscreenChange', this.quitFullscreen)
-        document.addEventListener('webkitfullscreenchange', this.quitFullscreen)
-      }
-    }
+  beforeUnmount() {
+    clearInterval(this.timer)
+    for (const event of ['fullscreenchange', 'mozfullscreenchange', 'MSFullscreenChange', 'webkitfullscreenchange'])
+      document.removeEventListener(event, this.quitFullscreen)
   },
-  beforeUnmount(){clearInterval(this.timer);for(const event of ['fullscreenchange','mozfullscreenchange','MSFullscreenChange','webkitfullscreenchange'])document.removeEventListener(event,this.quitFullscreen)},
   watch: {
-    '$route.query.type': {
-      handler(type) {
-        const docId = this.$route.params.docId
-        this.editing = docId === 'new' || this.$route.query.type === 'edit'
-        if (docId !== 'new') {
-          this.getDoc(docId)
-        }
+    editing: {
+      immediate: true,
+      handler(active) {
+        clearInterval(this.timer)
+        if (!active) return
+        this.$nextTick(() => this.$refs.docTitleInput?.focus())
+        this.autoSave()
+        for (const event of ['fullscreenchange', 'mozfullscreenchange', 'MSFullscreenChange', 'webkitfullscreenchange'])
+          document.addEventListener(event, this.quitFullscreen)
       }
     }
   },
@@ -186,8 +178,11 @@ export default {
     editDoc() {
       this.$router.push({
         name: 'DocDetails',
+  setup() {
+    return { access: useMe() }
+  },
         params: { docId: this.doc.id },
-        query: { type: 'edit' }
+        query: { ...this.$route.query, type: 'edit' }
       })
     },
     toggleFullscreen() {
@@ -200,6 +195,7 @@ export default {
       }
     },
     updatePublicAccess() {
+      if (!this.canEdit) return
       const apiCall = this.doc.publicAccess ? docApi.setPublicAccess : docApi.deletePublicAccess
       apiCall(this.doc.id).then((res) => {
         this.doc = this.formatDoc(res.data)
@@ -211,6 +207,7 @@ export default {
       })
     },
     saveDoc() {
+      if (!this.editing || this.saving) return
       if (!this.doc.name) {
         this.doc.name = this.$t('docView.defaultTitle')
       }

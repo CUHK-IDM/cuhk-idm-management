@@ -27,5 +27,5 @@ export function githubKind(value) {
   return ''
 }
 export const evidenceStatus = (x) =>
-  !x.round_no ? '阶段成果' : x.conclusion === 'PASS' ? '测试通过' : x.conclusion === 'FAIL' ? '测试未通过' : '待验证'
+  !x.round_no ? '未选入测试' : x.conclusion === 'PASS' ? '测试通过' : x.conclusion === 'FAIL' ? '测试未通过' : '待验证'
 export const selectedOutputs = (list) => list.filter((o) => o.url.trim() || o.title.trim())

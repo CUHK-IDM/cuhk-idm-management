@@ -195,11 +195,11 @@ const reqLabel = (r) => r.code + ' ' + r.name + '（' + REQ_STATUS[r.status].nam
           <PersonSelect
             v-model="f.testerId"
             :roles="['TEST']"
-            :exclude="[f.ownerId, ...f.collaboratorIds].filter(Boolean)"
+            :self-testers="[f.ownerId, ...f.collaboratorIds].filter(Boolean)"
             :extra="[{ label: '确认完成时再定（可自动分配）', value: '' }]"
             :placeholder="testerLocked ? '测试阶段请在任务详情中改派' : '确认完成时再定'"
             :class="{ locked: testerLocked }" />
-          <div class="hint">{{ testerLocked ? '任务已在测试阶段，请使用「改派测试人」' : '也可以在确认完成时指定，或由系统自动分配' }}</div>
+          <div class="hint">{{ testerLocked ? '任务已在测试阶段，请使用「改派测试人」' : '可指定参与开发的成员自测，自动分配只选其他测试人员' }}</div>
         </el-form-item>
       </div>
       <h4>时间</h4>

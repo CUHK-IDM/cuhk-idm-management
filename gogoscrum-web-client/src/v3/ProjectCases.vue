@@ -35,13 +35,32 @@ async function loadCases() {
     if (seq === request) casesLoading.value = false
   }
 }
+const checking = ref(true)
+const failed = ref(false)
+let generation = 0
+async function loadTargets(seq) {
+  try {
+    const choices = await api.get(project + '/case-targets')
+    if (seq === generation) {
+      targets.value = choices
+      failed.value = false
+    }
+  } catch {
+    if (seq === generation) {
+      targets.value = []
+      failed.value = true
+    }
+  } finally {
+    if (seq === generation) checking.value = false
+  }
+}
 async function load() {
-  const [options, choices] = await Promise.all([
-    loadOptions(route.params.projectId),
-    api.get(project + '/case-targets')
-  ])
+  const seq = ++generation
+  checking.value = !targets.value.length
+  loadTargets(seq)
+  const options = await loadOptions(route.params.projectId)
+  if (seq !== generation) return
   opts.value = options
-  targets.value = choices
   if (cq.requirementId && !me.value.can.seeRequirements) cq.requirementId = ''
   else await loadCases()
 }
@@ -100,12 +119,14 @@ watch(shownCases, (rows) => {
 <template>
   <Page title="测试用例" caption="按任务查看测试步骤和最近结果。点击任务名称可编辑、复制或补充用例。">
     <template #actions>
-      <el-button v-if="me.can.formal" type="primary" icon="Plus" :disabled="!targets.length" @click="create()"
+      <span v-if="me.can.formal && checking" class="delivery-muted">正在加载可添加用例的任务…</span>
+      <el-button v-else-if="me.can.formal && failed" @click="load">重新加载可选任务</el-button>
+      <el-button v-else-if="me.can.formal" type="primary" icon="Plus" :disabled="!targets.length" @click="create()"
         >新增测试用例</el-button
       >
     </template>
-    <p v-if="me.can.formal && !targets.length && !casesLoading">
-      当前没有可添加用例的任务。创建者、项目经理和管辖组长可维护未关闭任务，指定测试人可在测试中补充用例。
+    <p v-if="me.can.formal && !targets.length && !checking && !failed">
+      当前没有可添加用例的任务。创建者、项目经理和管辖组长可维护未关闭任务，指定测试人可在待测试或测试中补充本轮用例。<el-button link type="primary" @click="load">刷新</el-button>
     </p>
 
     <div class="delivery-tools filters">
@@ -152,7 +173,7 @@ watch(shownCases, (rows) => {
         <template #default="{ row }"
           >{{ row.name
           }}<el-tag v-if="row.added_in_test" size="small" effect="plain" style="margin-left: 6px"
-            >测试中补充</el-tag
+            >测试补充</el-tag
           ></template
         >
       </el-table-column>

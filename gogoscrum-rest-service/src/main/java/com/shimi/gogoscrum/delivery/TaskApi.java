@@ -131,8 +131,9 @@ public class TaskApi {
     if (u == null) return;
     require(f.formalMember(p, u), "测试人须为本项目正式成员");
     if (w.restricted()) {
-      require(f.hasRole(p, u, "TEST"), "测试人须有测试角色");
-      require(!Objects.equals(u, owner) && !collaborators.contains(u), "测试人不能是本任务的负责人或协助人");
+      boolean participant = Objects.equals(u, owner) || collaborators.contains(u);
+      require(f.hasRole(p, u, "TEST") || (participant && f.hasRole(p, u, "DEV")),
+          "请指定测试角色成员，或选择本任务的开发人员自测");
     }
   }
 
@@ -461,7 +462,7 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
     boolean testerSelf = Access.is(t.get("tester_id"), w.user());
     if (a.tests(w, t) && "WAIT_TEST".equals(s)) m.put("startTest", testerSelf || w.pm() ? "" : "只有本轮测试人可以开始测试");
     if (a.tests(w, t) && "TESTING".equals(s)) m.put("test", testerSelf || w.pm() ? "" : "只有本轮测试人可以录入结果");
-    if (a.tests(w, t) && "TESTING".equals(s) && testerSelf) m.put("addCaseInTest", "");
+    if (supplement(w,t,s)) m.put("addCaseInTest", "");
     if (a.assignsTester(w, t) && Set.of("WAIT_TEST", "TESTING").contains(s)) m.put("changeTester", "");
     if (a.archives(w) && "WAIT_ARCHIVE".equals(s)) {
       m.put("archive", "");
@@ -770,7 +771,7 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
   }
 
   private boolean supplement(Access.Who w,Map<String,Object> task,String status) {
-    return w.formal() && "TESTING".equals(status) && Access.is(task.get("tester_id"),w.user());
+    return w.formal() && Set.of("WAIT_TEST","TESTING").contains(status) && Access.is(task.get("tester_id"),w.user());
   }
 
   /** 用例仍挂在已有任务上，包含尚无用例的任务，不下发需求信息。 */
@@ -914,7 +915,8 @@ ORDER BY load_count,last_assigned IS NOT NULL,last_assigned,u.id
             """
 SELECT u.id user_id,u.nickname,
 (SELECT COUNT(*) FROM issue i WHERE i.tester_id=u.id AND i.project_id=? AND i.sub_status IN ('WAIT_TEST','TESTING')) load_count,
-EXISTS(SELECT 1 FROM project_member_role r WHERE r.member_id=m.id AND r.role='TEST') is_tester
+EXISTS(SELECT 1 FROM project_member_role r WHERE r.member_id=m.id AND r.role='TEST') is_tester,
+EXISTS(SELECT 1 FROM project_member_role r WHERE r.member_id=m.id AND r.role='DEV') is_dev
 FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.project_id=? AND m.role<>'GUEST' ORDER BY is_tester DESC,u.nickname
 """,
             c.p(), c.p()));
@@ -924,7 +926,8 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
     for (var o : all) {
       boolean part = participants.contains("" + o.get("user_id"));
       boolean tester = o.get("is_tester") instanceof Number x ? x.intValue() > 0 : Boolean.TRUE.equals(o.get("is_tester"));
-      if (c.w().restricted() && (!tester || part)) continue;
+      boolean developer = o.get("is_dev") instanceof Number x ? x.intValue() > 0 : Boolean.TRUE.equals(o.get("is_dev"));
+      if (c.w().restricted() && !tester && !(part && developer)) continue;
       var m = new LinkedHashMap<>(o);
       m.put("participant", part);
       options.add(m);
@@ -1012,16 +1015,24 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
   void saveResults(Ctx c, Map<String, Object> round, List<Result> results) {
     if (results == null) return;
     var ids = snapshotIds(round);
+    // 改派后表单会回传整轮结果。保留未改动用例的原执行人。
+    var saved = new HashMap<Long,Map<String,Object>>();
+    for (var old : d.db.queryForList("SELECT case_id,result,actual,files FROM issue_case_result WHERE round_id=?", round.get("id")))
+      saved.put(num(old.get("case_id")), old);
     for (var r : results) {
       require(r.caseId() != null && ids.contains(r.caseId().toString()), "用例不在本轮测试范围内");
       if (r.result() == null) continue;
       require(Set.of("PASS", "FAIL", "BLOCKED").contains(r.result()), "请选择测试结果");
       String actual = text(r.actual(), 5000, "实际结果", !"PASS".equals(r.result()));
       var files = f.files(c.p(), r.fileIds());
+      var old = saved.remove(r.caseId());
+      var fileIds = files.stream().map(Object::toString).toList();
+      if (old != null && r.result().equals(old.get("result")) && Objects.equals(actual,old.get("actual"))
+          && fileIds.equals(parse(old.get("files")))) continue;
       try {
         d.db.update(
             "REPLACE INTO issue_case_result(round_id,case_id,result,actual,files,tester_id,updated_at) VALUES(?,?,?,?,?,?,NOW())",
-            round.get("id"), r.caseId(), r.result(), actual, JSON.writeValueAsString(files.stream().map(Object::toString).toList()), d.uid());
+            round.get("id"), r.caseId(), r.result(), actual, JSON.writeValueAsString(fileIds), d.uid());
       } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
         throw new IllegalStateException(e);
       }

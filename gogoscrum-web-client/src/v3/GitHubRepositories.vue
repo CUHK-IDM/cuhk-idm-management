@@ -96,7 +96,7 @@ async function save(id, retry = false) {
         ><br />
         <small>{{ repo.is_private ? '私有或内部' : '公开' }} · {{ repo.app ? 'GitHub App' : '免密读取' }}</small>
       </div>
-      <el-button type="primary" plain size="small" :disabled="busy" @click="edit(repo)">{{
+      <el-button type="primary" class="feed-settings" size="small" :disabled="busy" @click="edit(repo)">{{
         repo.branch ? '采集设置 · ' + repo.branch : '开启采集'
       }}</el-button>
       <el-button link type="primary" :disabled="busy" @click="save(repo.id, true)">重试失败项</el-button>
@@ -149,6 +149,8 @@ async function save(id, retry = false) {
   </el-dialog>
 </template>
 <style scoped>
+.feed-settings.el-button--primary { color: #fff; background: #00796c !important; border-color: #00796c; }
+.feed-settings.el-button--primary:hover { background: #006458 !important; }
 p,
 small {
   font-size: 13px;

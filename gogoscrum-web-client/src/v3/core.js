@@ -3,7 +3,7 @@ import { reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import ReconnectingWebSocket from 'reconnecting-websocket'
 import emitter from 'tiny-emitter/instance'
-import { get as g, post as p, put as u, del as d } from '@/api/http'
+import { get as g, post as p, put as u, del as d, resetHttpSession } from '@/api/http'
 
 // ---------- 接口 ----------
 export const api = {
@@ -19,6 +19,7 @@ const meCache = reactive({})
 let generation = 0
 const identityRequests = new Map()
 export function resetProjectSession() {
+  resetHttpSession()
   generation++
   identityRequests.clear()
   for (const cache of [meCache, peopleCache, optionCache])

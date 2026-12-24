@@ -1,14 +1,31 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, useLive, useMe, full, codeLabel, changed } from './core'
-import Page from '@/delivery/Layout.vue'
-import GitHubRepositories from './GitHubRepositories.vue'
 const router = useRouter(),
   route = useRoute(),
   me = useMe()
-const path = '/projects/' + route.params.projectId + '/github/captures'
+const github = '/projects/' + route.params.projectId + '/github'
+const path = github + '/captures'
+const ownRequest = computed(() => data.value.requests?.find(r => r.user_id === me.value.userId))
+async function identity(action, row) {
+  const confirm = action === 'approve' ? '已核实 ' + row.nickname + ' 是 @' + row.login + ' 的本人？确认后该账号的提交将按此成员归属。'
+    : action === 'claim' ? '申请将 @' + row.commit.login + ' 绑定到你在本项目的账号？项目经理核实后，会自动重新匹配该作者的提交。'
+    : '确定取消这条绑定申请？'
+  if (!await ElMessageBox.confirm(confirm, '核实 GitHub 账号').then(() => true, () => false)) return
+  busy.value = true
+  try {
+    if (action === 'claim') await api.post(path + '/' + row.id + '/claim')
+    else if (action === 'approve') await api.put(github + '/identities/' + row.user_id, { login: row.login, requestId: row.id })
+    else await api.del(github + '/requests/' + row.id)
+    ElMessage.success(action === 'approve' ? '已绑定，后台将重新匹配提交' : action === 'claim' ? '已提交账号认领申请' : '已取消申请')
+    changed()
+    await load()
+  } finally {
+    busy.value = false
+  }
+}
 const manage = ref(false),
   filter = ref('ALL'),
   term = ref(''),
@@ -56,7 +73,7 @@ async function load() {
   const seq = ++version
   loading.value = true
   try {
-    const result = await api.get(path, { manage: manage.value })
+    const result = await api.get(path, { manage: manage.value, unbound: true })
     if (seq === version) data.value = result
   } catch {
     if (seq === version) data.value = { items: [], tasks: [] }
@@ -105,15 +122,16 @@ async function update(row, action) {
 }
 </script>
 <template>
-  <Page title="GitHub 提交" caption="在提交说明首行写入任务前缀，如 [MALL-T24]。没有匹配到任务的提交可在这里关联。">
-    <template #actions>
-      <el-button v-if="me.can.manageSettings" @click="router.push({ name: 'DeliveryTeams' })">绑定成员账号</el-button>
-      <GitHubRepositories v-if="me.can.manageSettings" />
-      <el-button @click="router.push({ name: 'Outputs' })">成果汇总</el-button>
-    </template>
+  <section class="claims">
+    <div v-for="r in data.requests" :key="r.id" class="claim">
+      <span>{{ r.nickname }} 申请认领 @{{ r.login }} · {{ full(r.created_at) }}</span>
+      <el-button v-if="me.can.manageSettings" type="primary" :disabled="busy" @click="identity('approve', r)">核实并绑定</el-button>
+      <span v-else>等待项目经理核实</span>
+      <el-button :disabled="busy" @click="identity('dismiss', r)">{{ r.user_id === me.userId ? '撤回申请' : '驳回申请' }}</el-button>
+    </div>
     <div class="delivery-tools">
       <el-radio-group v-if="canManage" v-model="manage">
-        <el-radio-button :value="false">我的提交</el-radio-button>
+        <el-radio-button :value="false">我的提交和未认领账号</el-radio-button>
         <el-radio-button :value="true">{{ me.can.manageSettings ? '项目提交' : '本组已关联' }}</el-radio-button>
       </el-radio-group>
       <el-select v-model="filter" aria-label="关联状态">
@@ -131,9 +149,10 @@ async function update(row, action) {
       <el-button icon="Refresh" @click="load">刷新</el-button>
     </div>
     <p v-if="data.bound === false && !manage">
-      本项目还没有绑定你的 GitHub 账号，请联系项目经理在「项目设置 → 成员与小组」绑定。
+      找到自己的提交，申请认领 GitHub 账号。项目经理核实一次后，系统会重新匹配该账号的提交。也可请项目经理在项目设置中直接绑定。
     </p>
-    <p v-else>仅显示当前有权读取的仓库提交。任务完成提测后保留原有测试证据。</p>
+    <p v-else>在提交首行写明任务编号，如 [MALL-T24]。未匹配到任务时，可自行关联。这里只显示有权读取的提交。</p>
+    <p v-if="data.unavailable">部分仓库暂时无法核实读取权限，相关未认领提交已隐藏，请稍后刷新。</p>
     <el-table v-loading="loading" :data="rows" empty-text="暂无匹配的提交" @selection-change="selectPending">
       <el-table-column v-if="!manage" type="selection" width="45" :selectable="(row) => row.state === 'PENDING'" />
       <el-table-column label="提交" min-width="270">
@@ -179,6 +198,11 @@ async function update(row, action) {
       >
       <el-table-column label="操作" width="160">
         <template #default="{ row }">
+          <template v-if="row.state === 'UNKNOWN' && !manage">
+            <el-button v-if="!data.bound && !ownRequest && row.commit?.login && row.commit?.authorId" type="primary" link :disabled="busy" @click="identity('claim', row)">申请认领账号</el-button>
+            <small v-else-if="!row.commit?.authorId || !row.commit?.login">缺少 GitHub 作者，请手动登记成果链接</small>
+            <small v-else>{{ ownRequest?.login === row.commit.login ? '等待核实' : '作者账号未绑定' }}</small>
+          </template>
           <template v-if="row.state === 'PENDING' && !manage">
             <el-button type="primary" link @click="choose(row)">关联任务</el-button>
             <el-button text @click="update(row, 'IGNORE')">忽略</el-button>
@@ -227,9 +251,12 @@ async function update(row, action) {
         >
       </template>
     </el-dialog>
-  </Page>
+  </section>
 </template>
 <style scoped>
+.claim { display:flex; gap:12px; align-items:center; padding:12px; background:var(--el-color-primary-light-9); margin:8px 0; flex-wrap:wrap }
+.claim span:first-child { margin-right:auto }
+.claims p { font-size:13px; color:var(--el-text-color-regular); line-height:1.6 }
 .delivery-tools {
   justify-content: flex-start;
   margin-bottom: 18px;

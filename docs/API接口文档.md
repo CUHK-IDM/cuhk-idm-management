@@ -1,5 +1,16 @@
 # API 接口文档
 
+## V3 知识库权限
+
+- `GET /api/projects/{p}/knowledge` 和 `GET /api/projects/{p}/knowledge/links` 的 items 包含 canEdit。客户端只根据该值展示行操作，写入时服务端依据原记录重新鉴权。
+- 正式成员仅可修改自己创建的资料，真实 PM 和系统管理员可管理项目内全部资料。关闭分级不扩大此权限。适用于文档正文、公开状态、重命名、移动、删除及网盘链接。访客只读。无权修改返回 403，有权修改但文档或链接版本过期返回 409。
+- 文件与在线文档按 created_by_user_id 判断，网盘链接按 created_by 判断。项目经理代编后创建人不变。文件按 ID 或路径删除均校验归属，默认目录和非空目录保留原有删除限制。
+
+## V3 我的任务与自测
+
+- `GET /api/projects/{p}/my-work` 的 tasks 覆盖待测和测试中任务，当日及逾期待测也进入 todo。completed 按任务去重，返回参与归档任务与实际执行并完成测试的记录，含 archived_at、tested_at、rounds。
+- `GET /api/tasks/{id}/tester-options` 在分级模式下允许显式选择 TEST 成员和本任务参与者中的 DEV。自动候选仍排除参与者。建单、编辑、提测和改派均校验。测试人可在 WAIT_TEST 和 TESTING 补充当前快照，只有 TESTING 能写结果。
+
 ## V3 测试用例
 
 - `GET /api/projects/{p}/cases` 返回任务下的有效用例及最近结果。支持 sprintId、requirementId 筛选。未获需求权限时不返回需求名，按需求筛选返回 403。
@@ -18,7 +29,9 @@
 | PUT /repositories/{id}/feed | 同上，提交 branch、polling。编辑带 revision，成功后仅此次返回 secret |
 | DELETE /repositories/{id}/feed?revision=… | 同上，停止采集，作废原密钥 |
 | POST /repositories/{id}/backfill | 同上，按已保存分支将最近 20 条去重入队 |
-| GET /captures | 本人提交。manage=true 仅项目经理、管理员及有小组范围的组长使用，仓库内容另行鉴权 |
+| GET /captures | 本人提交。unbound=true 同时返回有仓库读取权限的 UNKNOWN。requests 为本人申请，项目经理和管理员可查本项目全部申请。manage=true 仅项目经理、管理员及有小组范围的组长使用，仓库内容另行鉴权 |
+| POST /captures/{id}/claim | 正式成员申请绑定该未认领提交的作者。服务端读取 GitHub 作者 ID。经理或管理员 PUT /identities/{user} 提交 login、requestId 后核验账号并重试匹配 |
+| DELETE /requests/{id} | 本人撤回或管理者驳回 |
 | POST /captures/{id} | 传 revision 和 action。LINK 需 taskId，更正需 reason。IGNORE、RESTORE 仅允许作者操作本人待处理记录 |
 
 独立接收地址为 `POST /api/hooks/github/{仓库绑定ID}`，代理转发到 `/hooks/github/{id}`。仅接收 application/json、ping 和 push。以原始请求字节验证 X-Hub-Signature-256，核对仓库 ID、名称、分支和事件中携带的安装 ID。按 X-GitHub-Delivery 和 SHA 去重，未通过验签返回 403。仅保存队列所需标识，正文不入库。请求上限 5 MiB，每次最多 2048 条。参考 [GitHub 验签说明](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries) 和 [push 事件](https://docs.github.com/en/webhooks/webhook-events-and-payloads#push)。
@@ -50,7 +63,9 @@
 | POST D/{id}/posts | 提交 body 和可选 parentId、refs、mentions、fileIds。父回复必须在同话题内且未被删除 |
 | POST D/{id}/manage | 传 revision、action。accept、delete 还需 postId，删除必填 reason。其他动作有 unaccept、pin、unpin、close、reopen。内容变更时返回 409 |
 | GET /projects/{p}/outputs | 正式成员或管理员读取项目有效成果，含任务、迭代、节点、完成人和最近测试轮次 |
-| GET /projects/{p}/output-summary | 正式成员或管理员只读。返回 sprints、currentSprintId、tasks（含零成果任务，排除需求和已取消任务）、outputs、rounds、executions。以字符串 ID 关联，无测试正文、附件和需求字段 |
+| GET /projects/{p}/output-feed | 正式成员与管理员只读。outputs 为有效链接，reports 按已出结论轮次和实际执行人聚合，按报告 id 去重。过滤取消任务和需求 |
+| GET /projects/{p}/output-feed/reports/{id} | 同权限，返回已出结论轮次的 case_snapshot 与逐条 results，不含附件与需求 |
+| GET /projects/{p}/output-summary | 仅真实项目经理、组长和管理员。返回 sprints、currentSprintId、tasks（含零成果任务，排除需求和已取消任务）、outputs、rounds、executions。以字符串 ID 关联，无测试正文、附件和需求字段 |
 | POST /tasks/{id}/progress | PROGRESS 支持 outputs 数组，每项含 url、可选 title 和 kind（OTHER、DEMO、DOC、DESIGN），GitHub 类型由服务端判定。COMMENT 不支持成果 |
 | POST /tasks/{id}/complete | 在原参数上增加 outputIds 与 outputs，兼容原 links，合计最多 10 条。/tasks/{id} 及轮次数据均提供 outputs |
 
@@ -85,7 +100,7 @@
 
 ## 2　成员与权限
 
-启用的 OWNER 和 DEVELOPER 均可处理需求、任务、测试、发布、知识库、小组和项目基本信息。GUEST 可读。成员管理、归档、移交和删除项目保留负责人权限，平台账号由系统管理员管理。负责人、验收人和历史岗位均不限制其他正式成员处理业务。
+启用的 OWNER 和 DEVELOPER 均可处理需求、任务、测试、发布、小组和项目基本信息。知识库修改范围以 V3 知识库权限为准，正式成员可创建资料。GUEST 可读。成员管理、归档、移交和删除项目保留负责人权限，平台账号由系统管理员管理。负责人、验收人和历史岗位均不限制其他正式成员处理业务。
 
 | 方法与路径 | 用途及请求 |
 |---|---|

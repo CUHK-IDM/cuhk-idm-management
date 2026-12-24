@@ -26,7 +26,7 @@ describe('任务成果', () => {
         { title: '待补全', url: '' }
       ])
     ).toHaveLength(1)
-    expect(evidenceStatus({})).toBe('阶段成果')
+    expect(evidenceStatus({})).toBe('未选入测试')
     expect(evidenceStatus({ round_no: 1, conclusion: 'FAIL' })).toBe('测试未通过')
   })
 })

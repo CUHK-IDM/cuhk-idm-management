@@ -5,6 +5,7 @@ import { usePeople, useMe, ROLE } from './core'
 const props = defineProps({
   modelValue: [String, Number, Array],
   roles: { type: Array, default: () => [] },
+  selfTesters: { type: Array, default: () => [] },
   multiple: Boolean,
   exclude: { type: Array, default: () => [] },
   placeholder: { type: String, default: '请选择成员' },
@@ -19,7 +20,7 @@ const list = computed(() =>
     (x) =>
       !x.roles.includes('GUEST') &&
       !props.exclude.map(String).includes(x.user_id) &&
-      (!me.value.restricted || !props.roles.length || x.roles.some((r) => props.roles.includes(r)))
+      (!me.value.restricted || !props.roles.length || (x.roles.includes('DEV') && props.selfTesters.includes(x.user_id)) || x.roles.some((r) => props.roles.includes(r)))
   )
 )
 const value = computed({
@@ -35,7 +36,7 @@ const value = computed({
     <el-option v-for="o in extra" :key="o.value" :label="o.label" :value="o.value" />
     <el-option v-for="x in list" :key="x.user_id" :label="x.nickname" :value="x.user_id">
       <span>{{ x.nickname }}</span>
-      <span class="role">{{ x.roles.map((r) => ROLE[r]).join('、') }}</span>
+      <span class="role">{{ props.selfTesters.includes(x.user_id) ? '自测 · ' : '' }}{{ x.roles.map((r) => ROLE[r]).join('、') }}</span>
     </el-option>
   </el-select>
 </template>

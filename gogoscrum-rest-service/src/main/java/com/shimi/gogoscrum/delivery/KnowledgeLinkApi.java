@@ -15,8 +15,17 @@ import org.springframework.web.bind.annotation.*;
 public class KnowledgeLinkApi {
   private final Delivery d;
 
-  public KnowledgeLinkApi(Delivery d) {
+  private final Access access;
+
+  public KnowledgeLinkApi(Delivery d, Access access) {
     this.d = d;
+    this.access = access;
+  }
+
+  private void checkEditor(long p, long id) {
+    var who = access.read(p);
+    var link = d.one("SELECT created_by FROM knowledge_link WHERE project_id=? AND id=? FOR UPDATE", p, id);
+    allow(who.editsKnowledge(link.get("created_by")));
   }
 
   record Link(String name, String url, String accessCode, Integer revision) {
@@ -46,22 +55,24 @@ public class KnowledgeLinkApi {
       @PathVariable long p,
       @RequestParam(defaultValue = "") String keyword,
       @RequestParam(defaultValue = "1") int page) {
-    d.member(p);
+    var who = access.read(p);
     require(page > 0, "无效页码");
     String where = " WHERE l.project_id=? AND LOCATE(?,l.name)>0";
     var rows = d.db.queryForList(
         """
         SELECT CAST(l.id AS CHAR) id,l.name,l.url,l.access_code AS accessCode,l.revision,
-               l.updated_time,u.nickname FROM knowledge_link l LEFT JOIN user u ON l.updated_by=u.id
+               l.updated_time,l.created_by,u.nickname FROM knowledge_link l LEFT JOIN user u ON l.updated_by=u.id
         """ + where + " ORDER BY l.updated_time DESC,l.id DESC LIMIT 30 OFFSET ?",
         p, keyword.strip(), (page - 1L) * 30);
+    for (var row : rows) row.put("canEdit", who.editsKnowledge(row.remove("created_by")));
     return Map.of("items", rows, "total",
         d.count("SELECT COUNT(*) FROM knowledge_link l" + where, p, keyword.strip()));
   }
 
   @PostMapping
   public Map<String, String> create(@PathVariable long p, @RequestBody Link input) {
-    d.write(p);
+    var who = access.read(p);
+    allow(who.formal() || who.admin());
     input.validate();
     long id = SnowflakeIdGenerator.nextId();
     d.db.update(
@@ -74,7 +85,7 @@ public class KnowledgeLinkApi {
 
   @PutMapping("/{id}")
   public void update(@PathVariable long p, @PathVariable long id, @RequestBody Link input) {
-    d.write(p);
+    checkEditor(p, id);
     input.validate();
     if (d.db.update(
         "UPDATE knowledge_link SET name=?,url=?,access_code=?,revision=revision+1,"
@@ -86,7 +97,7 @@ public class KnowledgeLinkApi {
 
   @DeleteMapping("/{id}")
   public void delete(@PathVariable long p, @PathVariable long id, @RequestParam int revision) {
-    d.write(p);
+    checkEditor(p, id);
     if (d.db.update("DELETE FROM knowledge_link WHERE project_id=? AND id=? AND revision=?",
         p, id, revision) != 1) throw conflict();
     d.log("LINK_DELETE", id);

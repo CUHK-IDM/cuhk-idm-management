@@ -64,6 +64,7 @@ public class DocServiceImpl extends BaseServiceImpl<Doc, DocFilter> implements D
     @Override
     public Doc updatePublicAccess(Long id, Boolean publicAccess) {
         Doc existingDoc = this.get(id);
+        checkEditor(existingDoc);
         existingDoc.setPublicAccess(publicAccess);
         return this.update(id, existingDoc);
     }
@@ -115,10 +116,16 @@ public class DocServiceImpl extends BaseServiceImpl<Doc, DocFilter> implements D
         return querySpec;
     }
 
+    @Autowired private com.shimi.gogoscrum.delivery.KnowledgeApi knowledge;
+
+    private void checkEditor(Doc doc) {
+        knowledge.checkEditor(doc.getProjectId(), doc.getCreatedBy() == null ? null : doc.getCreatedBy().getId());
+    }
+
     private void validateFolder(Doc doc){
       if(doc.getFolderId()==null&&doc.getCategoryId()!=null)
         doc.setFolderId(d.db.queryForObject("SELECT folder_id FROM doc_category WHERE project_id=? AND id=?",Long.class,doc.getProjectId(),doc.getCategoryId()));
-      new com.shimi.gogoscrum.delivery.KnowledgeApi(d).folder(doc.getProjectId(),doc.getFolderId(),null);
+      knowledge.folder(doc.getProjectId(),doc.getFolderId(),null);
     }
 
     @Override
@@ -131,12 +138,12 @@ public class DocServiceImpl extends BaseServiceImpl<Doc, DocFilter> implements D
 
     @Override
     protected void beforeUpdate(Long id, Doc existingEntity, Doc newEntity) {
+        checkEditor(existingEntity);
         if(!Objects.equals(newEntity.getRevision(),existingEntity.getRevision())) throw com.shimi.gogoscrum.delivery.Delivery.conflict();
         newEntity.setProjectId(existingEntity.getProjectId());
         d.same("doc_category",existingEntity.getProjectId(),newEntity.getCategoryId());
         validateFolder(newEntity);
         newEntity.setSize(calculateContentSize(newEntity.getContent()));
-        ProjectMemberUtils.checkDeveloper(projectService.get(existingEntity.getProjectId()), getCurrentUser());
     }
 
     private long calculateContentSize(String content) {
@@ -145,6 +152,6 @@ public class DocServiceImpl extends BaseServiceImpl<Doc, DocFilter> implements D
 
     @Override
     protected void beforeDelete(Doc doc) {
-        ProjectMemberUtils.checkDeveloper(projectService.get(doc.getProjectId()), getCurrentUser());
+        checkEditor(doc);
     }
 }
