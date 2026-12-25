@@ -1,0 +1,1 @@
+ALTER TABLE project_event ADD notes VARCHAR(2000) NOT NULL DEFAULT '';

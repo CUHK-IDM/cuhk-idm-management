@@ -31,8 +31,7 @@ public class MemberApi {
     menus.add("tasks");
     menus.add("cases");
     if (w.formal() || w.admin()) menus.add("outputs");
-    if (manager) menus.add("sprints");
-    if (w.has("PM") || w.has("PRODUCT")) menus.add("releases");
+    if (w.formal() || w.admin()) menus.add("sprints");
     menus.add("discussions");
     menus.add("knowledge");
     if (a.managesMembers(w)) menus.add("settings");
@@ -57,6 +56,7 @@ public class MemberApi {
             Map.entry("manageMembers", a.managesMembers(w)),
             Map.entry("manageSettings", w.realPm() || w.admin()),
             Map.entry("manageSprints", a.managesSprints(w)),
+            Map.entry("curateMilestones", w.curatesMilestones()),
             Map.entry("seeRequirements", a.seesRequirements(w)),
             Map.entry("createRequirement", a.createsRequirement(w)),
             Map.entry("createTask", w.pm() || (w.formal() && (!w.restricted() || w.product() || !w.leadTeams().isEmpty() && w.roles().contains("LEAD"))))));
@@ -69,6 +69,23 @@ public class MemberApi {
     return m;
   }
 
+  @GetMapping("/projects/{p}/help-scope")
+  public Map<String,Object> help(@PathVariable long p) {
+    var w=a.read(p);
+    var scope=me(p);
+    scope.put("participates", w.formal() && (w.pm() || d.any("""
+        SELECT 1 FROM issue i WHERE i.project_id=? AND i.type<>'REQUIREMENT'
+        AND (i.owner_id=? OR EXISTS (SELECT 1 FROM issue_collaborator c WHERE c.issue_id=i.id AND c.user_id=?))
+        """,p,w.user(),w.user())));
+    scope.put("tests", w.formal() && (w.pm() || w.tester() || d.any(
+        "SELECT 1 FROM issue WHERE project_id=? AND tester_id=?",p,w.user())));
+    scope.put("designs", a.seesRequirements(w) && w.formal() && (!w.restricted() || d.any(
+        "SELECT 1 FROM issue WHERE project_id=? AND type='REQUIREMENT' AND owner_id=?",p,w.user())));
+    scope.put("reviews", a.seesRequirements(w) && w.formal() && !w.has("ASSISTANT") && (w.pm() || d.any(
+        "SELECT 1 FROM issue WHERE project_id=? AND type='REQUIREMENT' AND review_user_id=?",p,w.user())));
+    return scope;
+  }
+
   /** 可被选择的成员：按角色过滤，供负责人、协助人、测试人、评审人下拉使用。 */
   @GetMapping("/projects/{p}/people")
   public List<Map<String, Object>> people(@PathVariable long p) {
@@ -77,7 +94,7 @@ public class MemberApi {
         d.db.queryForList(
             """
 SELECT CAST(m.id AS CHAR) member_id,CAST(u.id AS CHAR) user_id,u.nickname,u.username,m.role legacy_role,
-COALESCE((SELECT GROUP_CONCAT(r.role ORDER BY FIELD(r.role,'PM','PRODUCT','LEAD','DEV','TEST','GUEST')) FROM project_member_role r WHERE r.member_id=m.id),
+COALESCE((SELECT GROUP_CONCAT(r.role ORDER BY FIELD(r.role,'PM','ASSISTANT','PRODUCT','LEAD','DEV','TEST','GUEST')) FROM project_member_role r WHERE r.member_id=m.id),
   CASE m.role WHEN 'OWNER' THEN 'PM' WHEN 'GUEST' THEN 'GUEST' WHEN 'MANAGER' THEN 'LEAD' ELSE 'DEV' END) roles,
 (SELECT GROUP_CONCAT(s.team_id) FROM project_member_scope s JOIN project_team t ON t.id=s.team_id WHERE s.member_id=m.id AND t.project_id=m.project_id) lead_teams,
 (SELECT CAST(tm.team_id AS CHAR) FROM project_team_member tm JOIN project_team t ON t.id=tm.team_id WHERE tm.user_id=u.id AND t.project_id=m.project_id AND tm.is_main=1 LIMIT 1) main_team_id,
@@ -107,6 +124,8 @@ WHERE m.project_id=? ORDER BY FIELD(m.role,'OWNER','MANAGER','DEVELOPER','GUEST'
     var roles = new TreeSet<String>(Comparator.comparingInt(Access.ROLES::indexOf));
     roles.addAll(in.roles());
     require(!roles.contains("GUEST") || roles.size() == 1, "访客不能同时拥有其他角色");
+    require(!roles.contains("ASSISTANT") || Collections.disjoint(roles, Set.of("PM","PRODUCT","LEAD")),
+        "项目助理可兼任开发、测试，不能兼任审批和管理角色");
     var teams = in.teamIds() == null ? List.<Long>of() : in.teamIds();
     require(roles.contains("LEAD") || teams.isEmpty(), "只有组长需要设置管辖小组");
     require(!roles.contains("LEAD") || !teams.isEmpty(), "请为组长选择至少一个管辖小组");

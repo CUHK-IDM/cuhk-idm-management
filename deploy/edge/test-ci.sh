@@ -38,6 +38,7 @@ fi
 tests=(fixtures/seed integration/flow integration/team)
 if [[ -d "$root/gogoscrum-web-client/src/v3" || -f "$root/tests/integration/permissions.mjs" || -f "$root/tests/integration/release.mjs" ]]; then
   tests+=(integration/permissions integration/release)
+  if [[ -f "$root/tests/integration/milestones.mjs" ]]; then tests+=(integration/milestones); fi
 fi
 for test in "${tests[@]}"; do
   node "$root/tests/$test.mjs"

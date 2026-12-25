@@ -53,6 +53,7 @@ const split = (v) => (v ? String(v).split(',') : [])
 const teamName = (id) => data.value.teams.find((t) => String(t.id) === String(id))?.name || ''
 const ROLE_TIPS = {
   PM: '创建需求和任务、归档、关闭迭代、管理成员',
+  ASSISTANT: '维护会议、签约等事件和节点图文，可兼任开发或测试，不负责审批',
   PRODUCT: '创建需求、编写和评审设计、拆解任务',
   LEAD: '查看设计已归档的需求，管理所辖小组的任务',
   DEV: '执行任务：提交进展、确认完成',
@@ -133,6 +134,9 @@ function edit(m) {
 }
 function onRoles(v) {
   if (v.includes('GUEST') && v.length > 1) form.roles = v[v.length - 1] === 'GUEST' ? ['GUEST'] : v.filter((r) => r !== 'GUEST')
+  if (v.includes('ASSISTANT') && !v.includes('GUEST')) {
+    form.roles = ['PM','PRODUCT','LEAD'].includes(v.at(-1)) ? v.filter(r => r !== 'ASSISTANT') : v.filter(r => !['PM','PRODUCT','LEAD'].includes(r))
+  }
   if (!form.roles.includes('LEAD')) form.leadTeams = []
 }
 const saving = ref(false)
@@ -156,7 +160,7 @@ async function save() {
     refreshAll()
   }
 }
-const ROLE_TAG = { PM: 'danger', PRODUCT: 'warning', LEAD: 'success', DEV: 'primary', TEST: '', GUEST: 'info' }
+const ROLE_TAG = { PM: 'danger', ASSISTANT: 'success', PRODUCT: 'warning', LEAD: 'success', DEV: 'primary', TEST: '', GUEST: 'info' }
 </script>
 <template>
   <Page title="成员与小组" :caption="data.members.length + ' 位项目成员。角色决定能做什么，小组用于看板分组和组长管辖范围。'">
@@ -247,7 +251,7 @@ const ROLE_TAG = { PM: 'danger', PRODUCT: 'warning', LEAD: 'success', DEV: 'prim
       <el-form label-position="top" @submit.prevent>
         <el-form-item v-if="act.canConfigure" label="角色（可多选）" required>
           <el-checkbox-group v-model="form.roles" class="roles" @change="onRoles">
-            <el-checkbox v-for="(n, k) in ROLE" :key="k" :value="k" :disabled="k === 'PM' && cur.role === 'OWNER'">
+            <el-checkbox v-for="(n, k) in ROLE" :key="k" :value="k" :disabled="cur.role === 'OWNER' && ['PM','ASSISTANT'].includes(k)">
               <b>{{ n }}</b><span class="delivery-muted"> {{ ROLE_TIPS[k] }}</span>
             </el-checkbox>
           </el-checkbox-group>

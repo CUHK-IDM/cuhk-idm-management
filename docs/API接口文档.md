@@ -1,5 +1,16 @@
 # API 接口文档
 
+## V3 迭代与帮助手册
+
+- GET /api/projects/{p}/milestones 返回 nodes、stories、attachments 和服务器日期 today。附件元数据通过 event_id 或 sprint_id 关联节点，文件内容按需读取。正式成员及系统管理员可读。按节点类型和字符串 ID 关联图文，时间线优先使用 actual_day，否则使用 plan_day。
+- POST /api/projects/{p}/milestones/{sprint或event}/{id} 接收 multipart 表单。revision 初始为 0，summary、demoUrl 可选。重复传入 keep 保留指定图片，未列出的旧图会删除。images 为新增图片，合计最多 6 张。仅真实 PM 和 ASSISTANT 可写。版本冲突返回 409。
+- 同一表单支持 hidden（撤下或恢复）、event（JSON part，包含事件资料和可选 clearActual）以及 plan（JSON part，包含 start、end 两个 ISO 日期，限项目经理修改未结束的迭代）。向 /milestones/event/0 提交 event 可连同图片一起新增事件。成功返回字符串 id。节点变更与图文在同一事务中提交。撤下不删除原始事件或迭代，普通读者无法在大事记接口读取已撤下节点、图文或照片。
+- 项目总览与迭代共用事件 ID。事件请求的 notes 是选填详细说明，最多 2000 字，与节点概览 summary 分开保存。
+- 节点表单可用 files 追加附件。keepFiles 传要保留的旧附件 ID（逗号分隔），空串清空旧附件，省略时保留全部旧附件。新旧合计最多 3 个，每个不超过 5 MB。支持 PDF、JPG、PNG、UTF-8 的 TXT 和 MD。上传、移除与节点更新在同一事务内完成。
+- GET /api/projects/{p}/milestones/attachments/{file} 校验项目、成员与节点可见性，按原文件名下载，禁止缓存。成员端在浏览器中按文件类型预览，MD 与 TXT 以纯文本显示。
+- GET /api/projects/{p}/milestones/photos/{photo} 校验项目及查看权限，返回禁止缓存的图片。POST /api/sprints/{id}/close 保留 planned_end_date 并记录 closed_at。事件新增 SIGNING，创建和更新可用 actualDate 补录发生日期，未传时保留完成状态。
+- GET /api/projects/{p}/help-scope 返回身份、菜单、操作权限及 participates、tests、designs、reviews。手册另按 case-targets 判断是否显示新增用例教程。项目身份接口 can 中新增 manageSprints、curateMilestones。
+
 ## V3 知识库权限
 
 - `GET /api/projects/{p}/knowledge` 和 `GET /api/projects/{p}/knowledge/links` 的 items 包含 canEdit。客户端只根据该值展示行操作，写入时服务端依据原记录重新鉴权。

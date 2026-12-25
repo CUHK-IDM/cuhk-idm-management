@@ -21,7 +21,13 @@ public class ProjectEventApi {
     this.a = a;
   }
 
-  public record EventForm(String name, String eventType, LocalDate plannedDate, Long sprintId) {}
+  public record EventForm(String name, String eventType, LocalDate plannedDate, Long sprintId, LocalDate actualDate, boolean clearActual, String notes) {}
+
+  private void checkDates(EventForm f) {
+    require(f.notes()==null || f.notes().length()<=2000, "事件说明不能超过 2000 字");
+    require(f.plannedDate() != null, "请选择日期");
+    require(f.actualDate() == null || d.any("SELECT 1 WHERE ? <= CURDATE()",f.actualDate()), "实际发生日不能晚于今天");
+  }
 
   @GetMapping
   public List<Map<String, Object>> list(
@@ -43,50 +49,58 @@ public class ProjectEventApi {
   private Access.Who canWrite(long p) {
     d.write(p);
     var w = a.read(p);
-    require(w.pm() || w.product() || w.lead() || w.admin(), "无权管理项目事件");
+    require(w.curatesMilestones() || w.pm() || w.product() || w.lead() || w.admin(), "无权管理项目事件");
     return w;
   }
 
   @PostMapping
   public Map<String, Object> create(@PathVariable long p, @RequestBody EventForm f) {
     canWrite(p);
+    if (f.sprintId()!=null) require(d.any("SELECT 1 FROM sprint WHERE id=? AND project_id=? AND backlog=0", f.sprintId(),p),"请选择本项目的迭代");
     require(filled(f.name()) && f.name().length() <= 100, "名称长度应为 1 至 100 字");
-    require(f.plannedDate() != null, "请选择日期");
+    checkDates(f);
     String type = f.eventType() == null ? "MEETING" : f.eventType();
-    require(Set.of("MEETING","REVIEW","MILESTONE","RELEASE","OTHER").contains(type), "无效事件类型");
+    require(Set.of("MEETING","SIGNING","REVIEW","MILESTONE","RELEASE","OTHER").contains(type), "无效事件类型");
     long id = SnowflakeIdGenerator.nextId();
     d.db.update(
-        "INSERT INTO project_event(id,project_id,sprint_id,name,event_type,planned_date,created_by)"
-            + " VALUES(?,?,?,?,?,?,?)",
-        id, p, f.sprintId(), f.name().trim(), type, f.plannedDate(), d.uid());
-    return d.db.queryForMap(
-        "SELECT id,name,event_type,planned_date,done_at,sprint_id FROM project_event WHERE id=?", id);
+        "INSERT INTO project_event(id,project_id,sprint_id,name,event_type,planned_date,created_by,done_at,notes)"
+            + " VALUES(?,?,?,?,?,?,?,?,?)",
+        id, p, f.sprintId(), f.name().trim(), type, f.plannedDate(), d.uid(), f.actualDate(), Objects.toString(f.notes(),"").trim());
+    d.signal(p,"EVENT",id);
+    return Access.out(d.db.queryForMap(
+        "SELECT id,name,event_type,planned_date,done_at,sprint_id FROM project_event WHERE id=?", id));
   }
 
   @PutMapping("/{id}")
   public void update(@PathVariable long p, @PathVariable long id, @RequestBody EventForm f) {
     canWrite(p);
-    d.one("SELECT id FROM project_event WHERE project_id=? AND id=?", p, id);
+    d.one("SELECT id FROM project_event WHERE project_id=? AND id=? FOR UPDATE", p, id);
+    if (f.sprintId()!=null) require(d.any("SELECT 1 FROM sprint WHERE id=? AND project_id=? AND backlog=0", f.sprintId(),p),"请选择本项目的迭代");
     require(filled(f.name()) && f.name().length() <= 100, "名称长度应为 1 至 100 字");
-    require(f.plannedDate() != null, "请选择日期");
+    checkDates(f);
     String type = f.eventType() == null ? "MEETING" : f.eventType();
-    require(Set.of("MEETING","REVIEW","MILESTONE","RELEASE","OTHER").contains(type), "无效事件类型");
+    require(Set.of("MEETING","SIGNING","REVIEW","MILESTONE","RELEASE","OTHER").contains(type), "无效事件类型");
     d.db.update(
-        "UPDATE project_event SET name=?,event_type=?,planned_date=?,sprint_id=? WHERE id=?",
-        f.name().trim(), type, f.plannedDate(), f.sprintId(), id);
+        "UPDATE project_event SET name=?,event_type=?,planned_date=?,sprint_id=?,done_at=IF(?,NULL,COALESCE(?,done_at)),notes=COALESCE(?,notes) WHERE id=?",
+        f.name().trim(), type, f.plannedDate(), f.sprintId(), f.clearActual(), f.actualDate(), f.notes(), id);
+    d.signal(p,"EVENT",id);
   }
 
   @PostMapping("/{id}/done")
   public void done(@PathVariable long p, @PathVariable long id) {
     canWrite(p);
-    d.one("SELECT id FROM project_event WHERE project_id=? AND id=?", p, id);
+    d.one("SELECT id FROM project_event WHERE project_id=? AND id=? FOR UPDATE", p, id);
     d.db.update("UPDATE project_event SET done_at=IF(done_at IS NULL,NOW(),NULL) WHERE id=?", id);
+    d.signal(p,"EVENT",id);
   }
 
   @DeleteMapping("/{id}")
   public void delete(@PathVariable long p, @PathVariable long id) {
     canWrite(p);
-    d.one("SELECT id FROM project_event WHERE project_id=? AND id=?", p, id);
-    d.db.update("DELETE FROM project_event WHERE id=?", id);
+    d.one("SELECT id FROM project_event WHERE project_id=? AND id=? FOR UPDATE", p, id);
+    allow(!a.read(p).has("ASSISTANT"));
+    require(!d.any("SELECT 1 FROM milestone_story WHERE event_id=? AND (summary<>'' OR demo_url<>'' OR EXISTS(SELECT 1 FROM milestone_photo WHERE story_id=milestone_story.id) OR EXISTS(SELECT 1 FROM milestone_attachment WHERE story_id=milestone_story.id))",id), "请先清空节点展示");
+    d.db.update("DELETE FROM project_event WHERE id=? AND project_id=?", id,p);
+    d.signal(p,"EVENT",id);
   }
 }

@@ -282,7 +282,7 @@ function move(e) { pos.value = { x: Math.min(e.clientX + 14, window.innerWidth -
     <!-- 事件悬停卡 -->
     <div v-if="hoverEvent" class="card" :style="{ left: pos.x + 'px', top: pos.y + 'px' }">
       <div class="ct">{{ hoverEvent.name }}</div>
-      <div>{{ { MEETING:'会议', REVIEW:'评审', MILESTONE:'里程碑', RELEASE:'版本发布', OTHER:'其他' }[hoverEvent.event_type] || hoverEvent.event_type }}</div>
+      <div>{{ { MEETING:'会议', SIGNING:'签约', REVIEW:'评审', MILESTONE:'里程碑', RELEASE:'版本发布', OTHER:'其他' }[hoverEvent.event_type] || hoverEvent.event_type }}</div>
       <div>计划日期：{{ hoverEvent.planned_date }}</div>
       <div v-if="hoverEvent.done_at" class="ok">已完成</div>
       <div v-else class="muted">点击编辑或标记完成</div>
