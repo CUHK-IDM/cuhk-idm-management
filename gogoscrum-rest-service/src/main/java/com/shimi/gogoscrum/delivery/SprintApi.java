@@ -52,7 +52,7 @@ public class SprintApi {
         "targets",
         Access.out(
             d.db.queryForList(
-                "SELECT id,name,start_date,end_date FROM sprint WHERE project_id=? AND backlog=0 AND id<>? AND (end_date IS NULL OR end_date>=NOW())"
+                "SELECT id,name,start_date,end_date FROM sprint WHERE project_id=? AND backlog=0 AND id<>? AND closed_at IS NULL AND (end_date IS NULL OR end_date>=NOW())"
                     + " ORDER BY start_date IS NULL,start_date,id",
                 p, id)));
     return m;
@@ -65,11 +65,13 @@ public class SprintApi {
     var s = sprint(id);
     long p = num(s.get("project_id"));
     allow(a.managesSprints(a.formal(p)));
+    if (s.get("closed_at")!=null) throw conflict();
+    require(d.any("SELECT 1 FROM sprint WHERE id=? AND (start_date IS NULL OR start_date<=NOW())",id),"尚未开始的迭代不能结束");
     boolean moving = (in.taskIds() != null && !in.taskIds().isEmpty()) || (in.requirementIds() != null && !in.requirementIds().isEmpty());
     if (moving)
       require(
           in.targetSprintId() != null && in.targetSprintId() != id
-              && d.any("SELECT 1 FROM sprint WHERE id=? AND project_id=? AND backlog=0", in.targetSprintId(), p),
+              && d.any("SELECT 1 FROM sprint WHERE id=? AND project_id=? AND backlog=0 AND closed_at IS NULL", in.targetSprintId(), p),
           "请选择要移入的迭代");
     int moved = 0;
     if (in.taskIds() != null)
@@ -91,8 +93,9 @@ public class SprintApi {
         f.history(r, "" + row.get("requirement_status"), "" + row.get("requirement_status"), "结束迭代，移到下一迭代");
         d.signal(p, "REQUIREMENT", r);
       }
-    d.db.update("UPDATE sprint SET end_date=LEAST(COALESCE(end_date,NOW()),NOW()),updated_time=NOW(),updated_by_user_id=? WHERE id=?", d.uid(), id);
+    d.db.update("UPDATE sprint SET planned_end_date=end_date,closed_at=NOW(),end_date=NOW(),updated_time=NOW(),updated_by_user_id=? WHERE id=?", d.uid(), id);
     d.log("closeSprint", id);
+    d.signal(p,"SPRINT",id);
     return Map.of("moved", moved);
   }
 }

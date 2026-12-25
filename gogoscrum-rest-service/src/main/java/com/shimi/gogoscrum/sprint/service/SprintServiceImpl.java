@@ -42,7 +42,13 @@ public class SprintServiceImpl extends BaseServiceImpl<Sprint, SprintFilter> imp
     private IssueRepository issueRepository;
     @Autowired @Lazy private com.shimi.gogoscrum.delivery.Access access;
 
-    /** V3：迭代计划只由项目经理维护（关闭角色限制时为全部正式成员）。 */
+    @Autowired private com.shimi.gogoscrum.delivery.Delivery delivery;
+
+    private void guardClosed(Sprint sprint) {
+        var row = delivery.one("SELECT closed_at FROM sprint WHERE id=? FOR UPDATE", sprint.getId());
+        com.shimi.gogoscrum.delivery.Delivery.require(row.get("closed_at") == null, "已结束的迭代仅可补充节点展示");
+    }
+    /** 迭代计划由项目经理维护。 */
     private void managesSprints(Sprint sprint) {
         if (Boolean.TRUE.equals(sprint.getBacklog())) return;
         var w = access.formal(sprint.getProject().getId());
@@ -119,6 +125,10 @@ public class SprintServiceImpl extends BaseServiceImpl<Sprint, SprintFilter> imp
         if (Boolean.TRUE.equals(sprint.getBacklog()))
             throw new BaseServiceException("backlogCannotBeDeleted", "Project backlog cannot be deleted.", HttpStatus.PRECONDITION_FAILED);
         managesSprints(sprint);
+        guardClosed(sprint);
+        com.shimi.gogoscrum.delivery.Delivery.require(!delivery.any(
+            "SELECT 1 FROM project_event WHERE sprint_id=? UNION ALL SELECT 1 FROM milestone_story m WHERE sprint_id=? AND (summary<>'' OR demo_url<>'' OR EXISTS(SELECT 1 FROM milestone_photo WHERE story_id=m.id) OR EXISTS(SELECT 1 FROM milestone_attachment WHERE story_id=m.id))",
+            sprint.getId(), sprint.getId()), "请先移走关联事件并清空节点展示");
         if (!sprint.getIssues().isEmpty())
             throw new BaseServiceException("sprintHasWork", "迭代中还有需求或任务，只能删除空迭代", HttpStatus.UNPROCESSABLE_ENTITY);
     }
@@ -140,6 +150,7 @@ public class SprintServiceImpl extends BaseServiceImpl<Sprint, SprintFilter> imp
     protected void beforeUpdate(Long id, Sprint existingEntity, Sprint newEntity) {
         ProjectMemberUtils.checkDeveloper(projectService.get(existingEntity.getProject().getId()), getCurrentUser());
         managesSprints(existingEntity);
+        guardClosed(existingEntity);
         this.validate(newEntity);
     }
 

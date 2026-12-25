@@ -16,9 +16,9 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class Access {
-  public static final List<String> ROLES = List.of("PM", "PRODUCT", "LEAD", "DEV", "TEST", "GUEST");
+  public static final List<String> ROLES = List.of("PM", "ASSISTANT", "PRODUCT", "LEAD", "DEV", "TEST", "GUEST");
   public static final Map<String, String> ROLE_NAMES =
-      Map.of("PM", "项目经理", "PRODUCT", "产品经理", "LEAD", "组长", "DEV", "开发", "TEST", "测试", "GUEST", "访客");
+      Map.of("PM", "项目经理", "ASSISTANT", "项目助理", "PRODUCT", "产品经理", "LEAD", "组长", "DEV", "开发", "TEST", "测试", "GUEST", "访客");
 
   final Delivery d;
 
@@ -71,6 +71,10 @@ public class Access {
     }
 
     /** 真实持有某角色（不受分级开关影响），用于菜单和管理入口。 */
+    public boolean curatesMilestones() {
+      return realPm() || has("ASSISTANT");
+    }
+
     public boolean has(String role) {
       return member && roles.contains(role);
     }
@@ -160,7 +164,7 @@ SELECT 1 FROM project_member m WHERE m.project_id=? AND (
                 Long.class,
                 mid,
                 p));
-    return new Who(p, u, true, admin, restricted, roles, teams);
+    return new Who(p, u, true, admin, restricted || roles.contains("ASSISTANT"), roles, teams);
   }
 
   /** 读取成员角色；没有角色记录的老成员按项目身份推断。 */
@@ -224,7 +228,7 @@ SELECT 1 FROM project_member m WHERE m.project_id=? AND (
   }
 
   public boolean reviewsDesign(Who w, Map<String, Object> r) {
-    if (!w.formal()) return false;
+    if (!w.formal() || w.has("ASSISTANT")) return false;
     return !w.restricted() || w.pm() || is(r.get("review_user_id"), w.user());
   }
 
@@ -290,7 +294,7 @@ SELECT 1 FROM project_member m WHERE m.project_id=? AND (
   }
 
   public boolean managesSprints(Who w) {
-    return w.pm();
+    return w.realPm();
   }
 
   public static boolean is(Object id, long user) {

@@ -33,7 +33,7 @@ export const PRIORITY = {
   LOW: { name: '低', color: '#a0a4ab' },
   TRIVIAL: { name: '低', color: '#a0a4ab' }
 }
-export const ROLE = { PM: '项目经理', PRODUCT: '产品经理', LEAD: '组长', DEV: '开发', TEST: '测试', GUEST: '访客' }
+export const ROLE = { PM: '项目经理', ASSISTANT: '项目助理', PRODUCT: '产品经理', LEAD: '组长', DEV: '开发', TEST: '测试', GUEST: '访客' }
 export const SOURCES = ['客户沟通', '项目需要', '产品迭代', '其他']
 
 // ---------- 任务标记 ----------

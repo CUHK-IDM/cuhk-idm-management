@@ -1,17 +1,26 @@
 <script setup>
 // 项目总览（9.1）：① 指标 ② 甘特图 ③ 风险与本周日程 ④ 人员负载与需求进度。
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import Page from '@/delivery/Layout.vue'
 import Gantt from './Gantt.vue'
-import { api, useLive, REQ_STATUS, STATUS, useMe, codeLabel } from './core'
+import MilestoneEditor from './MilestoneEditor.vue'
+import MilestoneFiles from './MilestoneFiles.vue'
+import {timeline,kinds,managesEvents} from './milestones'
+import { api, changed, useLive, REQ_STATUS, STATUS, useMe, codeLabel } from './core'
 const route = useRoute()
 const router = useRouter()
 const p = route.params.projectId
 const me = useMe()
-const canManageEvents = computed(() => me.value?.can?.pm || me.value?.can?.product || me.value?.can?.lead || me.value?.admin)
+const canManageEvents = computed(()=>managesEvents(me.value))
+const root='/projects/'+p+'/milestones'
+const board=ref({nodes:[],stories:[]})
+const records=computed(()=>timeline(board.value))
+const allEvents=computed(()=>records.value.filter(n=>!n.sprint).reverse())
+const selected=ref(null)
+watch(canManageEvents,allowed=>{if(!allowed)selected.value=null})
 const o = ref(null)
 const tl = ref({ tasks: [], requirements: [], teams: [], events: [] })
 const sprintId = ref(route.query.sprint || '')
@@ -23,7 +32,12 @@ async function load() {
   try {
     o.value = await api.get('/projects/' + p + '/overview', { sprintId: sprintId.value || undefined })
     if (!sprintId.value) sprintId.value = o.value.sprintId || ''
-    tl.value = await api.get('/projects/' + p + '/timeline', { sprintId: sprintId.value || undefined, teamId: teamId.value || undefined })
+    const [schedule,chronicle]=await Promise.all([
+      api.get('/projects/' + p + '/timeline', { sprintId: sprintId.value || undefined, teamId: teamId.value || undefined }),
+      api.get(root)
+    ])
+    tl.value=schedule
+    board.value=chronicle
   } catch {
     router.replace('/projects/' + p + '/board')
   } finally {
@@ -31,63 +45,25 @@ async function load() {
   }
 }
 
-// 事件管理
-const EVENT_TYPE_OPTS = [
-  { value: 'MEETING',   label: '会议' },
-  { value: 'REVIEW',    label: '评审' },
-  { value: 'MILESTONE', label: '里程碑' },
-  { value: 'RELEASE',   label: '版本发布' },
-  { value: 'OTHER',     label: '其他' },
-]
-const eventDialog = ref(false)
-const eventForm = ref({ name: '', eventType: 'MEETING', plannedDate: '', sprintId: null })
-const editingEventId = ref(null)
-const eventBusy = ref(false)
-
-function openEventCreate() {
-  editingEventId.value = null
-  eventForm.value = { name: '', eventType: 'MEETING', plannedDate: dayjs().format('YYYY-MM-DD'), sprintId: sprintId.value || null }
-  eventDialog.value = true
+function openEventCreate(){
+  selected.value={kind:'MEETING',plan_day:board.value.today,sprint_id:sprintId.value==='ALL'?null:sprintId.value||null,photos:[],files:[]}
 }
-function openEventEdit(ev) {
-  if (!canManageEvents.value) return
-  editingEventId.value = ev.id
-  eventForm.value = { name: ev.name, eventType: ev.event_type, plannedDate: ev.planned_date, sprintId: ev.sprint_id || null }
-  eventDialog.value = true
+function openEventEdit(ev){
+ if(!canManageEvents.value)return
+ const found=allEvents.value.find(n=>n.id===ev.id)
+ if(!found)return ElMessage.info('此事件已撤下或数据已更新，请刷新后核对。')
+ selected.value=found
 }
-async function saveEvent() {
-  if (!eventForm.value.name?.trim()) return ElMessage.warning('请填写事件名称')
-  if (!eventForm.value.plannedDate) return ElMessage.warning('请选择日期')
-  eventBusy.value = true
-  try {
-    const body = { name: eventForm.value.name.trim(), eventType: eventForm.value.eventType, plannedDate: eventForm.value.plannedDate, sprintId: eventForm.value.sprintId || null }
-    if (editingEventId.value) await api.put('/projects/' + p + '/events/' + editingEventId.value, body)
-    else await api.post('/projects/' + p + '/events', body)
-    eventDialog.value = false
-    await load()
-  } finally {
-    eventBusy.value = false
-  }
+async function eventSaved(){
+ selected.value=null
+ changed()
+ await load()
 }
-async function toggleEventDone(ev) {
-  if (!canManageEvents.value) return
-  await api.post('/projects/' + p + '/events/' + ev.id + '/done', {})
-  await load()
-}
-async function toggleEventDoneById() {
-  const ev = (tl.value.events || []).find(e => '' + e.id === '' + editingEventId.value)
-  if (ev) await toggleEventDone(ev)
-  eventDialog.value = false
-}
-async function deleteEvent(ev) {
-  if (!canManageEvents.value) return
-  await ElMessageBox.confirm('删除事件"' + ev.name + '"？', '确认删除', { type: 'warning' })
-  await api.del('/projects/' + p + '/events/' + ev.id)
-  await load()
-}
-async function deleteEditingEvent() {
-  eventDialog.value = false
-  await deleteEvent({ id: editingEventId.value, name: eventForm.value.name })
+async function deleteSelected(){
+ const n=selected.value
+ if(!await ElMessageBox.confirm('删除「'+n.name+'」？大事记也将移除此事件。','删除事件',{type:'warning'}).then(()=>true,()=>false))return
+ await api.del('/projects/'+p+'/events/'+n.id)
+ await eventSaved()
 }
 load()
 useLive(load)
@@ -191,6 +167,28 @@ const riskLimit = ref(8)
         <el-empty v-else description="本迭代还没有任务" :image-size="80" />
       </section>
 
+      <section v-if="allEvents.length" class="delivery-card project-events">
+        <div class="sec-head"><h3>项目事件 · {{allEvents.length}}</h3>
+          <span class="muted">全部迭代及项目级事件，按实际或计划日期倒序</span>
+        </div>
+        <div class="event-stream">
+          <article v-for="ev in allEvents" :key="ev.id" class="event-row">
+            <div><time>{{ev.date}}</time><small>{{kinds[ev.kind]}} · {{ev.state}}</small></div>
+            <div class="event-content">
+              <b>{{ev.name}}</b> <small>{{ev.related||'项目级事件'}} {{ev.hidden?' · 大事记已撤下':''}}</small>
+              <p v-if="ev.summary">{{ev.summary}}</p>
+              <details v-if="ev.notes"><summary>事件说明</summary>{{ev.notes}}</details>
+              <div v-if="ev.photos.length" class="event-photos">
+               <el-image v-for="(id,j) in ev.photos" :key="id" fit="cover" :src="'/api'+root+'/photos/'+id" :alt="ev.name+' · '+(j+1)" :preview-src-list="ev.photos.map(f=>'/api'+root+'/photos/'+f)" :initial-index="j" preview-teleported loading="lazy"/>
+              </div>
+              <MilestoneFiles :root="root" :files="ev.files"/>
+              <a v-if="ev.demo_url" :href="ev.demo_url" target="_blank" rel="noopener noreferrer">查看演示 ↗</a>
+            </div>
+            <el-button v-if="canManageEvents" link type="primary" @click="openEventEdit(ev)">编辑</el-button>
+          </article>
+        </div>
+      </section>
+
       <!-- ③ 风险与日程 -->
       <div class="two">
         <section class="delivery-card">
@@ -256,36 +254,24 @@ const riskLimit = ref(8)
     </div>
     <div v-else v-loading="true" style="height: 300px" />
 
-    <!-- 事件编辑对话框 -->
-    <el-dialog v-model="eventDialog" :title="editingEventId ? '编辑项目事件' : '添加项目事件'" width="460px">
-      <el-form label-width="80px">
-        <el-form-item label="名称">
-          <el-input v-model="eventForm.name" maxlength="100" placeholder="如：迭代评审会、客户沟通" />
-        </el-form-item>
-        <el-form-item label="类型">
-          <el-select v-model="eventForm.eventType" style="width: 100%">
-            <el-option v-for="t in EVENT_TYPE_OPTS" :key="t.value" :label="t.label" :value="t.value" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="日期">
-          <el-date-picker v-model="eventForm.plannedDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-        </el-form-item>
-        <el-form-item label="关联迭代">
-          <el-select v-model="eventForm.sprintId" clearable placeholder="不关联" style="width: 100%">
-            <el-option v-for="s in tl.sprints || []" :key="s.id" :label="s.name" :value="s.id" />
-          </el-select>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button v-if="editingEventId" type="danger" plain :loading="eventBusy" @click="deleteEditingEvent">删除</el-button>
-        <el-button v-if="editingEventId" :loading="eventBusy" @click="toggleEventDoneById">标记/取消完成</el-button>
-        <el-button @click="eventDialog = false">取消</el-button>
-        <el-button type="primary" :loading="eventBusy" @click="saveEvent">保存</el-button>
-      </template>
-    </el-dialog>
+    <MilestoneEditor v-if="selected&&canManageEvents" :node="selected" :root="root" :today="board.today"
+      :sprints="tl.sprints||[]" :manager="canManageEvents" @saved="eventSaved" @manage="deleteSelected" @close="selected=null" />
   </Page>
 </template>
 <style scoped>
+.event-stream{max-height:340px;overflow:auto}
+.event-row{display:grid;grid-template-columns:115px minmax(0,1fr) auto;align-items:start;gap:10px;padding:14px 8px;border-top:1px solid var(--el-border-color-lighter);line-height:1.65}
+.event-row time{display:block;font-weight:600;font-variant-numeric:tabular-nums}
+.event-row small{color:var(--el-text-color-secondary)}
+.event-content{overflow-wrap:anywhere}
+.event-content p,.event-content details{color:var(--el-text-color-regular);white-space:pre-wrap}
+.event-content summary{cursor:pointer}
+.event-content .file-list{max-width:440px;margin-left:0}
+.event-content a{color:var(--el-color-primary)}
+.event-photos{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.event-photos .el-image{width:80px;height:54px;border-radius:6px}
+@media(max-width:680px){.event-row{grid-template-columns:1fr auto}.event-content{grid-row:2;grid-column:1/-1}}
+
 .metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .metric { border: 1px solid var(--el-border-color-lighter); border-radius: 9px; padding: 14px 16px; cursor: pointer; background: var(--el-bg-color); transition: box-shadow 0.15s; }
 .metric:hover { box-shadow: 0 2px 12px #0001; }

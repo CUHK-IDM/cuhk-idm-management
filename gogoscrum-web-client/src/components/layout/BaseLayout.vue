@@ -67,6 +67,7 @@
           <span class="member-count">{{ currentProject?.projectMembers?.length }}</span>
         </div>
 
+        <project-help v-if="currentProject?.id && String(currentProject.id) === $route.params.projectId" :key="currentProject.id" />
         <notice-bell />
 
         <el-dropdown trigger="click" @command="userDropCommand">
@@ -158,6 +159,7 @@ import LanguageSelector from '@/components/common/LanguageSelector.vue'
 import IssueFilter from '@/components/issue/IssueFilter.vue'
 import IssueFinder from '@/components/issue/IssueFinder.vue'
 import ContactPop from '@/components/common/ContactPop.vue'
+import ProjectHelp from '@/v3/ProjectHelp.vue'
 import NoticeBell from '@/v3/NoticeBell.vue'
 import 'element-plus/theme-chalk/display.css'
 
@@ -174,6 +176,7 @@ export default {
     IssueFilter,
     IssueFinder,
     ContactPop,
+    ProjectHelp,
     NoticeBell
   },
   data() {

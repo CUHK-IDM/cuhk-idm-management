@@ -83,7 +83,7 @@ public class TeamApi {
         if ("GUEST".equals(role)) roles.add("GUEST");
         else if (row.roles() != null && !row.roles().isEmpty()) roles.addAll(row.roles());
         else roles.add("DEV");
-        require(Access.ROLES.containsAll(roles) && !roles.contains("PM") && !roles.contains("LEAD")
+        require(Access.ROLES.containsAll(roles) && !roles.contains("PM") && !roles.contains("LEAD") && !roles.contains("ASSISTANT")
             && (!roles.contains("GUEST") || roles.size() == 1), "导入角色只能是产品经理、开发、测试或访客；项目经理和组长请在项目成员中设置");
         for (String r : roles) d.db.update("INSERT INTO project_member_role(member_id,role) VALUES(?,?)", mid, r);
       }
@@ -118,7 +118,7 @@ public class TeamApi {
 SELECT CAST(m.id AS CHAR) id,m.user_id,u.nickname,u.username,u.enabled,m.role,
 (SELECT GROUP_CONCAT(s.team_id) FROM project_member_scope s JOIN project_team t ON t.id=s.team_id WHERE s.member_id=m.id AND t.project_id=m.project_id) scopes,
 (SELECT GROUP_CONCAT(d.duty) FROM project_member_duty d WHERE d.member_id=m.id) duties,
-(SELECT GROUP_CONCAT(r.role ORDER BY FIELD(r.role,'PM','PRODUCT','LEAD','DEV','TEST','GUEST')) FROM project_member_role r WHERE r.member_id=m.id) roles,
+(SELECT GROUP_CONCAT(r.role ORDER BY FIELD(r.role,'PM','ASSISTANT','PRODUCT','LEAD','DEV','TEST','GUEST')) FROM project_member_role r WHERE r.member_id=m.id) roles,
 (SELECT GROUP_CONCAT(tm.team_id ORDER BY tm.is_main DESC) FROM project_team_member tm JOIN project_team t ON tm.team_id=t.id WHERE tm.user_id=u.id AND t.project_id=m.project_id) teams
 FROM project_member m JOIN user u ON m.user_id=u.id WHERE m.project_id=? ORDER BY FIELD(m.role,'OWNER','MANAGER','DEVELOPER','GUEST'),u.nickname
 """,
