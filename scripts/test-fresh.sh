@@ -33,7 +33,7 @@ for step in {1..75}; do
 done
 curl -fsS "$DELIVERY_HOST/health" >/dev/null
 kill -0 "$pid"
-for test in ${INTEGRATION_TESTS:-fixtures/seed integration/flow integration/team integration/permissions integration/release integration/milestones}; do node "$ROOT/tests/$test.mjs"; done
+for test in ${INTEGRATION_TESTS:-fixtures/seed integration/flow integration/team integration/permissions integration/release integration/milestones integration/resources}; do node "$ROOT/tests/$test.mjs"; done
 
 if [[ ${BROWSER_TEST:-0} == 1 ]]; then
   # Vite receives no independent database credentials.
@@ -50,5 +50,5 @@ if [[ ${BROWSER_TEST:-0} == 1 ]]; then
     waiturl "http://127.0.0.1:$port/"
     kill -0 "$!"
   done
-  for test in first-login smoke v3 sync permissions discussions project-cases knowledge; do node "$ROOT/tests/e2e/$test.mjs"; done
+  for test in first-login smoke v3 sync permissions discussions project-cases knowledge resources; do node "$ROOT/tests/e2e/$test.mjs"; done
 fi

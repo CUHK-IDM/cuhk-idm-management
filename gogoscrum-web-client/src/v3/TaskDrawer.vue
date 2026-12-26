@@ -16,12 +16,24 @@ import {selectedOutputs} from './outputs'
 import Attach from './Attach.vue'
 import PersonSelect from './PersonSelect.vue'
 import DesignView from './DesignView.vue'
-import { api, STATUS, STEPS, stepIndex, PRIORITY, flags, day, full, changed, useLive, codeLabel } from './core'
+import {aiText} from './resources'
+import { api, useMe, STATUS, STEPS, stepIndex, PRIORITY, flags, day, full, changed, useLive, codeLabel } from './core'
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => route.query.task)
 const intent = computed(() => route.query.intent)
 const t = ref(null)
+const resourceIdentity=useMe(),promptFallback=ref('')
+async function copyAI(){
+ const task=t.value
+ const pid=route.params.projectId || task.project_id
+ const published=await api.get('/projects/'+pid+'/resources/prod')
+ if (t.value?.id!==task.id || !resourceIdentity.value.menus.includes('resources')) return
+ const description=(task.description||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()
+ const text=aiText(published.data||{},codeLabel(task.code,'TASK'),task.name,description)
+ try{await navigator.clipboard.writeText(text);ElMessage.success('已复制当前任务的 AI 提示词')}
+ catch{promptFallback.value=text}
+}
 async function copyPrefix(){
   const prefix='['+codeLabel(t.value.code,'TASK')+'] '
   try { await navigator.clipboard.writeText(prefix); ElMessage.success('已复制 '+prefix) }
@@ -193,6 +205,7 @@ const archiveFacts = computed(() => {
 const editOpen = ref(false)
 </script>
 <template>
+  <el-dialog :model-value="!!promptFallback" title="手动复制 AI 提示词" append-to-body width="min(600px,95vw)" @close="promptFallback=''"><el-input :model-value="promptFallback" readonly type="textarea" :rows="12" @focus="e=>e.target.select()"/></el-dialog>
   <el-drawer v-model="visible" :size="narrow ? '100%' : '960px'" class="v3-task-drawer" :with-header="false" append-to-body destroy-on-close>
     <el-skeleton v-if="!t" :rows="8" animated style="padding: 24px" />
     <div v-else class="wrap">
@@ -200,6 +213,7 @@ const editOpen = ref(false)
         <div class="title">
           <span class="code">{{ codeLabel(t.code, 'TASK') }}</span>
           <el-button link type="primary" size="small" @click="copyPrefix">复制提交前缀</el-button>
+          <el-button v-if="resourceIdentity.menus.includes('resources')" link type="primary" size="small" @click="copyAI">复制 AI 提示词</el-button>
           <h2>{{ t.name }}</h2>
         </div>
         <div class="tools">

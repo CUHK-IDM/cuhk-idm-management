@@ -4,6 +4,8 @@ import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import {progress} from './resources'
+const resources=ref(null)
 import Page from '@/delivery/Layout.vue'
 import Gantt from './Gantt.vue'
 import MilestoneEditor from './MilestoneEditor.vue'
@@ -32,10 +34,11 @@ async function load() {
   try {
     o.value = await api.get('/projects/' + p + '/overview', { sprintId: sprintId.value || undefined })
     if (!sprintId.value) sprintId.value = o.value.sprintId || ''
-    const [schedule,chronicle]=await Promise.all([
+    const [schedule,chronicle,summary]=await Promise.all([
       api.get('/projects/' + p + '/timeline', { sprintId: sprintId.value || undefined, teamId: teamId.value || undefined }),
-      api.get(root)
+      api.get(root),api.get('/projects/'+p+'/resources/prod').catch(()=>null)
     ])
+    resources.value=summary?progress(summary.data?.cards):null
     tl.value=schedule
     board.value=chronicle
   } catch {
@@ -138,6 +141,11 @@ const riskLimit = ref(8)
         </div>
       </div>
 
+      <router-link v-if="resources" class="delivery-card" style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-bottom:16px" :to="'/projects/'+p+'/resources'">
+        <b>项目资源 · 生产</b><span>{{resources.total?'必需资源已到位 '+resources.done+' / '+resources.total:'尚未公示必需资源'}}</span>
+
+        <span style="margin-left:auto">查看资源 →</span>
+      </router-link>
       <!-- ② 甘特图 -->
       <section class="delivery-card">
         <div class="sec-head">

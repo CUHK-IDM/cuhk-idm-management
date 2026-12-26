@@ -74,7 +74,7 @@ try {
   const menu = (await a.locator('.left-menu .el-menu-item').allInnerTexts()).map((x) => x.trim())
   console.log('PM menu', menu.join(' / '))
   assert(!menu.includes('版本发布'))
-  for (const m of ['项目总览', '我的任务', '看板', '需求', '任务', '测试用例', '成果汇总', '迭代', '知识库', '项目设置']) assert(menu.includes(m), m)
+  for (const m of ['项目总览', '我的任务', '看板', '需求', '任务', '测试用例', '成果汇总', '迭代', '项目资源', '知识库', '项目设置']) assert(menu.includes(m), m)
 
   // 看板五列，最后一列完整可见
   await a.goto(base + 'board')
@@ -91,6 +91,14 @@ try {
   assert.equal(new URL(a.url()).searchParams.get('task'), task.id, a.url())
   await drawer(a).getByText('测试用例 (1)').waitFor()
   await drawer(a).getByRole('button', { name: '开始任务' }).waitFor()
+  // Intercept the isolated browser's clipboard to check the task-specific payload.
+  await a.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.testPrompt=text}}}))
+  await drawer(a).getByText('复制 AI 提示词',{exact:true}).click()
+  await a.waitForFunction(()=>!!window.testPrompt)
+  const prompt = await a.evaluate(()=>window.testPrompt)
+  const taskCode=await drawer(a).locator('.title .code').first().innerText()
+  assert(prompt.includes('['+taskCode+']') && prompt.includes(taskName))
+  assert(!prompt.includes('{{') && prompt.includes('develop') && prompt.includes('禁止代审'))
   await a.screenshot({ path: '.local/drawer.png' })
   // 通过导航关闭抽屉（不受抽屉内 dialog overlay 干扰）
   const urlWithout = new URL(a.url())

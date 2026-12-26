@@ -1,5 +1,13 @@
 # API 接口文档
 
+## 项目资源
+
+- 资源卡片状态为待采购、采购中或已到位，不再要求运行情况与核验日。成员投影包含应用场景 scene、推荐模板 template、静态部署路径 deployedRoutes。每行代表一条公开路径，最多 12 行，节点间以 → 或 -> 分隔，每行 2 至 6 个节点。节点可用全角竖线区分名称和说明，页面合并相同上游节点。
+- 可选文本 promptBody 为当前环境的开发要求，最多 4000 字。随资源版本保存和公示。任务页只读取 prod 的最新公示版本，缺省时使用默认模板。
+- GET /api/projects/{p}/resources/{env} 读取当前成员可见的最新公示快照。env 限 prod、test、dev。正式成员和系统管理员可读。
+- 项目经理和管理员可传 draft=true 加载最新编辑版本与最近 30 条版本记录，可用 version 指定历史版本。POST 同路径下 /preview，传 data 返回成员可见投影。所有请求均按项目校验。
+- PUT 同路径传 revision、publish 和 data。首次 revision 为 0，后续提交使用最新管理版本号。每次保存生成新版本，冲突返回 409，publish 为 true 才通知成员并更新公示。project_resource_version 按项目和环境分区保存历史快照。
+
 ## V3 迭代与帮助手册
 
 - GET /api/projects/{p}/milestones 返回 nodes、stories、attachments 和服务器日期 today。附件元数据通过 event_id 或 sprint_id 关联节点，文件内容按需读取。正式成员及系统管理员可读。按节点类型和字符串 ID 关联图文，时间线优先使用 actual_day，否则使用 plan_day。
