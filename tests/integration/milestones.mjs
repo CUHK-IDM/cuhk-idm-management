@@ -46,6 +46,9 @@ try {
     eventType: 'SIGNING',
     sprintId: sprint.id
   })
+  const preview = root + '/sprints/' + sprint.id + '/deletion-blockers'
+  await assistant.call(preview, undefined, 'GET', 403)
+  assert((await pm.call(preview)).some(x => x.kind === 'EVENT' && x.id === e.id))
   const node = board + '/event/' + e.id
   function image(
     revision = 0,
@@ -170,6 +173,7 @@ try {
   await dev.call(node, image(1), 'POST', 403)
   await pm.call(end, {})
   await pm.call(end, {}, 'POST', 409)
+  await pm.call(preview, undefined, 'GET', 422)
   await pm.call(board + '/sprint/' + sprint.id, image(1))
   const result = await dev.call(board)
   const closed = result.nodes.find((n) => n.id === sprint.id)

@@ -25,6 +25,24 @@ public class SprintApi {
     return d.one("SELECT * FROM sprint WHERE id=? AND backlog=0 FOR UPDATE", id);
   }
 
+  @GetMapping("/projects/{p}/sprints/{id}/deletion-blockers")
+  public List<Map<String,Object>> deletionBlockers(@PathVariable long p, @PathVariable long id) {
+    allow(a.managesSprints(a.formal(p)));
+    var sprint = d.one("SELECT closed_at FROM sprint WHERE id=? AND project_id=? AND backlog=0", id,p);
+    require(sprint.get("closed_at")==null,"已结束的迭代仅可补充节点展示");
+    var rows = new ArrayList<>(d.deletionIssues(p,id,false));
+    rows.addAll(Access.out(d.db.queryForList(
+        "SELECT id,'EVENT' kind,name FROM project_event WHERE project_id=? AND sprint_id=? ORDER BY planned_date,id",p,id)));
+    if (d.any("""
+        SELECT 1 FROM milestone_story m WHERE project_id=? AND sprint_id=? AND
+          (summary<>'' OR demo_url<>'' OR EXISTS(SELECT 1 FROM milestone_photo WHERE story_id=m.id)
+           OR EXISTS(SELECT 1 FROM milestone_attachment WHERE story_id=m.id))
+        """,p,id)) {
+      rows.add(Map.of("kind","STORY","name","迭代节点仍有文字概览、演示地址、图片或附件"));
+    }
+    return rows;
+  }
+
   /** 结束前预览：本迭代未归档、未取消的任务和需求。 */
   @GetMapping("/sprints/{id}/close-preview")
   public Map<String, Object> preview(@PathVariable long id) {

@@ -146,6 +146,13 @@ FROM project_member m JOIN user u ON m.user_id=u.id WHERE m.project_id=? ORDER B
     d.log("RENAME_TEAM", id);
   }
 
+  @GetMapping("/projects/{p}/teams/{id}/deletion-blockers")
+  public List<Map<String,Object>> deletionBlockers(@PathVariable long p, @PathVariable long id) {
+    teamsWritable(p);
+    d.same("project_team", p, id);
+    return d.deletionIssues(p, id, true);
+  }
+
   @DeleteMapping("/projects/{p}/teams/{id}")
   public void remove(@PathVariable long p, @PathVariable long id) {
     teamsWritable(p);

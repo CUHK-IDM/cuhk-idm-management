@@ -82,7 +82,7 @@ const pct = (r) => (r.task_total ? Math.round((r.task_done * 100) / r.task_total
       <el-table-column label="迭代" prop="sprint_name" width="120" show-overflow-tooltip />
       <el-table-column label="来源" prop="source" width="90" />
     </el-table>
-    <ReqForm v-model="creating" @saved="open" />
+    <ReqForm v-model="creating" :sprint-id="sprintId" @saved="open" />
   </Page>
 </template>
 <style scoped>

@@ -4,6 +4,7 @@ import { ref, reactive, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import dayjs from 'dayjs'
 import Tinymce from '@/components/common/Tinymce.vue'
+import SprintPicker from './SprintPicker.vue'
 import PersonSelect from './PersonSelect.vue'
 import CaseEdit from './CaseEdit.vue'
 import Attach from './Attach.vue'
@@ -19,6 +20,7 @@ const route = useRoute()
 const p = route.params.projectId
 const editing = computed(() => !!props.task)
 const opts = ref({ sprints: [], teams: [], requirements: [] })
+const allSprints = ref(false)
 const people = ref([])
 const saving = ref(false)
 const teamTouched = ref(false)
@@ -41,6 +43,16 @@ const blank = () => ({
   reason: ''
 })
 const f = reactive(blank())
+const lockedReq = computed(() => editing.value && props.task.status !== 'TODO')
+const inScope = computed(() => opts.value.requirements.filter(r =>
+  !f.sprintId || allSprints.value || r.sprint_id === f.sprintId
+))
+const crossSprint = computed(() => f.sprintId && opts.value.requirements.find(r =>
+  r.id === f.requirementId && r.sprint_id !== f.sprintId
+))
+const choices = computed(() => crossSprint.value && !allSprints.value
+  ? [crossSprint.value, ...inScope.value] : inScope.value)
+const originName = (r) => opts.value.sprints.find(s=>s.id===r.sprint_id)?.name || '其他迭代'
 const original = ref({})
 const visible = computed({ get: () => props.modelValue, set: (v) => emit('update:modelValue', v) })
 
@@ -50,6 +62,7 @@ watch(
     if (!open) return
     Object.assign(f, blank())
     teamTouched.value = false
+    allSprints.value = false
     ;[opts.value, people.value] = await Promise.all([loadOptions(p), loadPeople(p)])
     if (props.task) {
       const t = props.task
@@ -82,18 +95,17 @@ function defaultDue() {
   const s = opts.value.sprints.find((x) => x.id === f.sprintId)
   if (s?.end_date) f.dueTime = dayjs(s.end_date).hour(18).minute(0).second(0).toDate()
 }
-watch(
-  () => f.requirementId,
-  (id) => {
-    if (editing.value || !id) return
-    const req = opts.value.requirements.find((r) => r.id === id)
-    if (req?.sprint_id) f.sprintId = req.sprint_id
+function changeSprint(id) {
+  if (f.sprintId === id) return
+  const old = opts.value.sprints.find(s => s.id === f.sprintId)
+  const automatic = !f.dueTime || (old?.end_date && dayjs(f.dueTime).isSame(dayjs(old.end_date).hour(18).minute(0), 'minute'))
+  f.sprintId = id
+  allSprints.value = false
+  if (!editing.value && automatic) {
+    f.dueTime = null
+    defaultDue()
   }
-)
-watch(
-  () => f.sprintId,
-  () => !editing.value && defaultDue()
-)
+}
 watch(
   () => f.ownerId,
   (u) => {
@@ -164,18 +176,22 @@ const reqLabel = (r) => r.code + ' ' + r.name + '（' + REQ_STATUS[r.status].nam
         <el-input v-model="f.name" maxlength="500" show-word-limit placeholder="用动词开头，例如：实现订单导出接口" />
       </el-form-item>
       <div class="two">
-        <el-form-item label="所属需求" required>
-          <el-select v-model="f.requirementId" filterable :disabled="editing && task.status !== 'TODO'" placeholder="选择需求">
-            <el-option label="内部安排（不属于任何需求）" value="" />
-            <el-option v-for="r in opts.requirements" :key="r.id" :label="reqLabel(r)" :value="r.id" />
-          </el-select>
-          <div class="hint">只列出设计已归档的需求；{{ editing && task.status !== 'TODO' ? '已开始的任务不能更换需求' : '不属于需求的工作选「内部安排」' }}</div>
-        </el-form-item>
         <el-form-item label="所属迭代" required>
-          <el-select v-model="f.sprintId" placeholder="选择迭代">
-            <el-option v-for="s in opts.sprints" :key="s.id" :label="s.name" :value="s.id" />
+          <SprintPicker :model-value="f.sprintId" :sprints="opts.sprints"
+            :disabled="editing && !['TODO','DEV'].includes(task.status)" @update:model-value="changeSprint" />
+        </el-form-item>
+        <el-form-item label="所属需求" required>
+          <el-select v-model="f.requirementId" aria-label="所属需求" filterable :disabled="lockedReq" placeholder="按编号或名称搜索需求">
+            <el-option label="内部安排（不属于任何需求）" value="" />
+            <el-option v-for="r in choices" :key="r.id" :label="reqLabel(r) + (r.sprint_id !== f.sprintId ? ' · ' + originName(r) : '')" :value="r.id" />
           </el-select>
-          <div class="hint">选择需求时默认取需求所在迭代，可以修改</div>
+          <div v-if="lockedReq" class="hint">已开始的任务不能更换需求</div>
+          <div v-else-if="f.sprintId && opts.requirements.length" class="hint scope">
+            <span>{{ allSprints ? '全部迭代' : '本迭代' }}可选 {{ inScope.length }} 条已归档设计</span>
+            <el-button type="primary" link @click="allSprints = !allSprints">{{ allSprints ? '只看本迭代' : '查看全部迭代' }}</el-button>
+          </div>
+          <div v-else class="hint">只显示已归档设计的需求。独立工作可选「内部安排」。</div>
+          <div v-if="crossSprint" class="hint cross">已保留跨迭代关联，需求属于「{{ originName(crossSprint) }}」。</div>
         </el-form-item>
       </div>
       <h4>人员</h4>
@@ -273,6 +289,9 @@ h4:first-child { margin-top: 0; }
 .two .wide { grid-column: 1 / -1; }
 .two :deep(.el-select) { width: 100%; }
 .hint { color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; margin-top: 3px; }
+.two > * {min-width:0}
+.scope {display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
+.cross {color:var(--el-color-warning-dark-2)}
 .hint.block { margin: 0 0 10px; }
 .nodes { width: 100%; }
 .node { display: grid; grid-template-columns: 1fr 170px auto; gap: 8px; margin-bottom: 6px; align-items: center; }

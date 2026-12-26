@@ -45,13 +45,12 @@
             !sprintForm.backlog &&
             (sprintForm.project.owner.id === currentUser.id || sprintForm.createdBy.id === currentUser.id)
           "
-          :loading="deleting"
           type="danger"
           icon="Delete"
           size="default"
           plain
           class="btn-delete-sprint no-border"
-          @click="deleteSprint"
+          @click="$refs.deleteReview.open(sprintForm)"
           >{{ $t('common.delete') }}</el-button
         >
         <el-button size="default" class="no-border" @click="dialogVisible = false">{{ $t('common.cancel') }}</el-button>
@@ -65,14 +64,17 @@
         >
       </template>
     </el-dialog>
+    <DeleteReview ref="deleteReview" :project-id="String(project.id)" @deleted="deleted" />
   </div>
 </template>
 <script>
 import { sprintApi } from '@/api/sprint.js'
 import utils from '@/utils/util.js'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import DeleteReview from '@/v3/DeleteReview.vue'
 export default {
   name: 'SprintEdit',
+  components: { DeleteReview },
   data() {
     return {
       isInMobile: utils.isInMobile(),
@@ -81,7 +83,6 @@ export default {
       sprintForm: {},
       sprintDate: [],
       saving: false,
-      deleting: false,
       rules: {
         name: [
           {
@@ -181,34 +182,9 @@ export default {
         }
       })
     },
-    deleteSprint() {
-      ElMessageBox.confirm(
-        this.$t('editSprint.msg.delConfirmMsg', { sprintName: this.sprintForm.name }),
-        this.$t('editSprint.msg.delConfirmTitle'),
-        {
-          type: 'warning',
-          dangerouslyUseHTMLString: true,
-          draggable: true
-        }
-      )
-        .then(() => {
-          this.deleting = true
-          sprintApi
-            .delete(this.sprintForm.id)
-            .then((res) => {
-              ElMessage.success({
-                message: this.$t('editSprint.msg.delSuccess')
-              })
-              this.$emit('sprintDeleted', this.sprintForm)
-              this.dialogVisible = false
-            })
-            .finally(() => {
-              this.deleting = false
-            })
-        })
-        .catch((err) => {
-          // Cancelled, do nothing
-        })
+    deleted() {
+      this.$emit('sprintDeleted', this.sprintForm)
+      this.dialogVisible = false
     }
   }
 }

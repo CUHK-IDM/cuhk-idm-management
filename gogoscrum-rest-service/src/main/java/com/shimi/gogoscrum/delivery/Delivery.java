@@ -50,6 +50,26 @@ public class Delivery {
     return db.queryForObject(sql, Integer.class, args);
   }
 
+  // 删除预览不代替真正删除时的校验。小组只检查非 DONE 工作，迭代须包括全部历史记录。
+  List<Map<String, Object>> deletionIssues(long project, long id, boolean team) {
+    var rows = db.queryForList("""
+        SELECT i.id,IF(i.type='REQUIREMENT','REQUIREMENT','TASK') kind,
+          CONCAT(p.code,'-',i.code) code,i.name,u.nickname owner_name,
+          i.requirement_status status,g.stage,i.sub_status,s.name sprint_name
+        FROM issue i JOIN project p ON p.id=i.project_id
+        LEFT JOIN issue_group g ON g.id=i.issue_group_id
+        LEFT JOIN user u ON u.id=i.owner_id LEFT JOIN sprint s ON s.id=i.sprint_id AND s.project_id=i.project_id
+        WHERE i.project_id=? AND
+        """ + (team ? "i.team_id=? AND g.stage<>'DONE'" : "i.sprint_id=?")
+        + " ORDER BY i.type='REQUIREMENT' DESC,i.code", project, id);
+    for (var row : rows) {
+      if ("TASK".equals(row.get("kind"))) row.put("status", TaskFlow.status(row));
+      row.remove("stage");
+      row.remove("sub_status");
+    }
+    return Access.out(rows);
+  }
+
   public boolean any(String sql, Object... args) {
     return count("SELECT EXISTS(" + sql + ")", args) == 1;
   }

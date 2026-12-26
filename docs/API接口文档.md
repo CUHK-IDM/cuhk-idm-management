@@ -1,5 +1,12 @@
 # API 接口文档
 
+## 删除前检查
+
+- `GET /api/projects/{p}/teams/{id}/deletion-blockers` 按小组维护权限校验，列出该项目小组内尚未进入 DONE 阶段的工作。
+- `GET /api/projects/{p}/sprints/{id}/deletion-blockers` 仅项目经理可查本项目未结束的非待办池迭代。返回全部关联需求、任务、项目事件以及仍有内容的节点展示提示。
+- 结果为数组，kind 区分 TASK、REQUIREMENT、EVENT、STORY。工作项包含编号、名称、负责人和状态。清单为空时仍须调用原删除接口，服务端重新检查约束。
+- `GET /api/projects/{p}/options` 增加 projectCode 供新建需求说明编号规则，未提前分配流水号。
+
 ## 项目资源
 
 - 资源卡片状态为待采购、采购中或已到位，不再要求运行情况与核验日。成员投影包含应用场景 scene、推荐模板 template、静态部署路径 deployedRoutes。每行代表一条公开路径，最多 12 行，节点间以 → 或 -> 分隔，每行 2 至 6 个节点。节点可用全角竖线区分名称和说明，页面合并相同上游节点。

@@ -3,6 +3,7 @@
 import { ref, reactive, computed, getCurrentInstance } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import DeleteReview from './DeleteReview.vue'
 import Page from '@/delivery/Layout.vue'
 import { githubAccountError } from './githubAccount'
 import { api, useMe, loadMe, loadPeople, useLive, ROLE } from './core'
@@ -114,15 +115,7 @@ async function editTeam(t) {
   else await api.post('/projects/' + p + '/teams', { name: value })
   refreshAll()
 }
-async function removeTeam(t) {
-  try {
-    await ElMessageBox.confirm('删除「' + t.name + '」？成员不会被移出项目。', '删除小组')
-  } catch {
-    return
-  }
-  await api.del('/projects/' + p + '/teams/' + t.id)
-  refreshAll()
-}
+const deleteReview=ref(null)
 
 // ---------- 成员设置 ----------
 const cur = ref(null)
@@ -191,7 +184,7 @@ const ROLE_TAG = { PM: 'danger', ASSISTANT: 'success', PRODUCT: 'warning', LEAD:
         </p>
         <template v-if="act.canEditTeams">
           <el-button link type="primary" @click="editTeam(t)">重命名</el-button>
-          <el-button link @click="removeTeam(t)">删除</el-button>
+          <el-button link @click="deleteReview.open(t)">删除</el-button>
         </template>
       </div>
       <div v-if="!data.teams.length" class="delivery-muted">还没有小组。小组不是必需的，人数较多时可按方向分组。</div>
@@ -299,6 +292,7 @@ const ROLE_TAG = { PM: 'danger', ASSISTANT: 'success', PRODUCT: 'warning', LEAD:
         <el-button type="primary" @click="saveSettings">保存</el-button>
       </template>
     </el-dialog>
+    <DeleteReview ref="deleteReview" :project-id="p" team @deleted="refreshAll"/>
   </Page>
 </template>
 <style scoped>

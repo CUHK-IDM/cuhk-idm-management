@@ -135,7 +135,7 @@ async function save() {
   busy.value = true
   try {
     const { id } = await api.post(props.root + '/' + (n.sprint ? 'sprint' : 'event') + '/' + (n.id || 0), body)
-    ElMessage.success(hidden.value ? '已撤下，图文已保留' : '已保存到大事记')
+    ElMessage.success(hidden.value ? '已从大事记撤下，保留原记录及排期' : '已保存到大事记')
     emit('saved', id)
   } catch {
     // HTTP 层已提示，保留图片和文字以便重试。
@@ -236,7 +236,7 @@ async function save() {
         /></el-form-item>
         <div v-if="n.id" class="visibility">
           <el-checkbox v-model="hidden">撤销展示</el-checkbox>
-          <small>{{ hidden ? '取消勾选并保存即可恢复' : '仅从大事记撤下，保留原始记录、图片和附件' }}</small>
+          <small>{{ n.sprint ? '仅从迭代大事记撤下。迭代排期和任务仍在甘特图、任务看板中显示。' : '仅从大事记撤下。项目总览仍保留事件排期。' }}图片和附件保留。{{ hidden ? '取消勾选并保存即可恢复。' : '' }}</small>
         </div>
       </template>
       <div v-else>

@@ -70,6 +70,10 @@ await api('/tasks/' + iid, edit(old, '验证角色权限、业务时区与单次
 await dev.call(root + '/teams', { name: '临时协作组' }, 'POST', 403)
 await api(root + '/teams', { name: '临时协作组' })
 const tempTeam = (await api(root + '/teams')).teams.find((t) => t.name === '临时协作组')
+const blockedTeam = root + '/teams/' + t.teams[0].id + '/deletion-blockers'
+await dev.call(blockedTeam, undefined, 'GET', 403)
+assert.deepEqual(await api(root + '/teams/' + tempTeam.id + '/deletion-blockers'), [])
+assert((await api(blockedTeam)).some(x => x.id === idOf(sample[0]) && x.kind === 'TASK'))
 await qa.call(root + '/teams/' + tempTeam.id, undefined, 'DELETE', 403)
 await api(root + '/teams/' + tempTeam.id, undefined, 'DELETE')
 await dev.call('/users/batch', { rows: [] }, 'POST', 403)
