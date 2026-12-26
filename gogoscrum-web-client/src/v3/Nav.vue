@@ -17,6 +17,7 @@ const ALL = {
   outputs: ['成果汇总', 'Collection', 'outputs'],
   sprints: ['迭代', 'Calendar', 'sprints'],
   discussions: ['讨论区', 'ChatDotRound', 'discussions'],
+  resources: ['项目资源', 'Monitor', 'resources'],
   knowledge: ['知识库', 'Reading', 'knowledge'],
   settings: ['项目设置', 'Setting', 'details']
 }

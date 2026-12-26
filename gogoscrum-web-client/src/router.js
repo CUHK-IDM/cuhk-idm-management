@@ -33,6 +33,7 @@ const routes = [
           { path: 'requirements/:reqId', name: 'RequirementDetail', component: () => import('@/v3/ReqDetail.vue') },
           { path: 'sprints', name: 'SprintList', component: () => import('@/v3/Iterations.vue') },
           { path: 'releases', name: 'DeliveryReleases', redirect: toProject('SprintList') },
+          { path: 'resources', name: 'ProjectResources', component: () => import('@/v3/Resources.vue') },
           { path: 'knowledge', name: 'Knowledge', component: () => import('@/delivery/Knowledge.vue') },
           { path: 'doc/:docId', name: 'DocDetails', component: () => import('@/views/DocDetails.vue') },
           { path: 'details', name: 'ProjectDetails', component: () => import('@/views/ProjectDetails.vue') },

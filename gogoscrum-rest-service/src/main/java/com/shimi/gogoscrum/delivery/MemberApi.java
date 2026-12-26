@@ -33,6 +33,7 @@ public class MemberApi {
     if (w.formal() || w.admin()) menus.add("outputs");
     if (w.formal() || w.admin()) menus.add("sprints");
     menus.add("discussions");
+    if (w.formal() || w.admin()) menus.add("resources");
     menus.add("knowledge");
     if (a.managesMembers(w)) menus.add("settings");
     String home =
