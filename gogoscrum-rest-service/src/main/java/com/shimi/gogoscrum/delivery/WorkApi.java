@@ -51,6 +51,7 @@ public class WorkApi {
     var m = new LinkedHashMap<String, Object>();
     m.put("sprints", sprints);
     m.put("currentSprintId", current(sprints));
+    m.put("projectCode", d.one("SELECT code FROM project WHERE id=?", p).get("code"));
     m.put("teams", Access.out(d.db.queryForList("SELECT id,name FROM project_team WHERE project_id=? ORDER BY name", p)));
     m.put(
         "requirements",

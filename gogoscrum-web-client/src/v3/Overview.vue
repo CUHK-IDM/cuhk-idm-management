@@ -29,6 +29,7 @@ const sprintId = ref(route.query.sprint || '')
 const scale = ref('week')
 const teamId = ref('')
 const loading = ref(false)
+let eventToOpen=route.query.event
 async function load() {
   loading.value = true
   try {
@@ -41,6 +42,10 @@ async function load() {
     resources.value=summary?progress(summary.data?.cards):null
     tl.value=schedule
     board.value=chronicle
+    if(eventToOpen && canManageEvents.value){
+      openEventEdit({id:eventToOpen})
+      eventToOpen=null
+    }
   } catch {
     router.replace('/projects/' + p + '/board')
   } finally {

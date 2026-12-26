@@ -135,7 +135,7 @@ const canCreate = computed(() => me.value.can?.createTask)
       :total="rows.length"
       class="pager" />
     <p v-else class="delivery-muted">共 {{ rows.length }} 项</p>
-    <TaskForm v-model="creating" @saved="(t) => open(t)" />
+    <TaskForm v-model="creating" :sprint-id="q.sprintId === 'ALL' ? '' : q.sprintId" @saved="(t) => open(t)" />
   </Page>
 </template>
 <style scoped>

@@ -4,10 +4,11 @@ import { ref, reactive, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import dayjs from 'dayjs'
 import Tinymce from '@/components/common/Tinymce.vue'
+import SprintPicker from './SprintPicker.vue'
 import PersonSelect from './PersonSelect.vue'
 import Attach from './Attach.vue'
 import { api, loadOptions, useMe, iso, changed, SOURCES, PRIORITY } from './core'
-const props = defineProps({ modelValue: Boolean, req: Object })
+const props = defineProps({ modelValue: Boolean, req: Object, sprintId: String })
 const emit = defineEmits(['update:modelValue', 'saved'])
 const route = useRoute()
 const p = route.params.projectId
@@ -15,6 +16,7 @@ const me = useMe()
 const editing = computed(() => !!props.req)
 const visible = computed({ get: () => props.modelValue, set: (v) => emit('update:modelValue', v) })
 const sprints = ref([])
+const projectCode = ref('')
 const saving = ref(false)
 const blank = () => ({
   name: '',
@@ -37,6 +39,7 @@ watch(
     Object.assign(f, blank())
     const o = await loadOptions(p)
     sprints.value = o.sprints
+    projectCode.value = o.projectCode
     const r = props.req
     if (r)
       Object.assign(f, {
@@ -53,7 +56,7 @@ watch(
         files: r.files || []
       })
     else {
-      f.sprintId = o.currentSprintId || ''
+      f.sprintId = props.sprintId || o.currentSprintId || ''
       f.reviewerId = me.value.userId
       f.designDue = dayjs().add(3, 'day').hour(18).minute(0).second(0).toDate()
     }
@@ -95,13 +98,11 @@ async function save() {
     <el-form label-position="top" @submit.prevent>
       <el-form-item label="需求名称" required>
         <el-input v-model="f.name" maxlength="500" show-word-limit placeholder="用一句话说明要做什么，例如：订单列表支持按客户导出" />
+        <div class="hint" v-if="!editing">需求编号由系统在创建后自动生成，格式为项目代号和流水号<span v-if="projectCode">，例如 {{ projectCode }}-12</span>。需求和任务共用流水号。</div>
       </el-form-item>
       <div class="two">
         <el-form-item label="所属迭代" required>
-          <el-select v-model="f.sprintId" placeholder="选择迭代">
-            <el-option v-for="s in sprints" :key="s.id" :label="s.name" :value="s.id" />
-          </el-select>
-          <div class="hint">{{ sprints.length ? '需求计划在哪个迭代完成' : '还没有迭代，请先到「迭代」新建' }}</div>
+          <SprintPicker v-model="f.sprintId" :sprints="sprints" />
         </el-form-item>
         <el-form-item label="需求来源">
           <el-select v-model="f.source">
@@ -148,6 +149,7 @@ async function save() {
 <style scoped>
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
 .two .wide { grid-column: 1 / -1; }
+.two > * {min-width:0}
 .two :deep(.el-select) { width: 100%; }
 .desc-editor { width: 100%; }
 .desc-editor :deep(.tox-tinymce) { width: 100% !important; border-radius: 6px; }

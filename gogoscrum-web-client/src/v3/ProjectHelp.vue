@@ -241,7 +241,7 @@ watch(
                 <span>{{ number(i + 1) }}</span>
                 <div>
                   <b>{{ name }}</b>
-                  <p>{{ content }}</p>
+                  <p v-for="(line, j) in content.split('\n')" :key="j">{{ line }}</p>
                   <div v-if="example" class="example">{{ example }}</div>
                   <button v-if="byId(id)" @click="jump(id)">
                     查看「{{ byId(id).title }}」{{ byId(id).path ? '操作步骤' : '流程' }} →
