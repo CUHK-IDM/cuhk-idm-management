@@ -135,6 +135,22 @@ assert.equal(
     .join(""),
 );
 assert.equal((await fileRead()).status, 200);
+const replace = (who, data, status) => {
+  const form = new FormData();
+  form.set("file", new Blob([data]), "MissGEL.env");
+  form.set("id", trusted.id);
+  form.set("previous", trusted.fullPath);
+  return who.call(sessionPath.slice(host.length) + "/replace", form, "POST", status);
+};
+await replace(dev, content, 403);
+await replace(pm, content + "\nKB_WORKSPACE=duplicate", 422);
+assert.deepEqual(await check(read, 200), fake);
+const next = { ...fake, KB_CHAT_ID: "aid-updated" };
+await replace(pm, content.replace(fake.KB_CHAT_ID, next.KB_CHAT_ID), 200);
+await replace(pm, content, 409);
+assert.deepEqual(await check(read, 200), next);
+assert.equal((await browserRead()).status, 200);
+assert.equal((await fileRead()).status, 403);
 assert.notEqual((await fetch(sessionPath, { redirect: "manual" })).status, 200);
 await upload(pm, content);
 await check(read, 409);

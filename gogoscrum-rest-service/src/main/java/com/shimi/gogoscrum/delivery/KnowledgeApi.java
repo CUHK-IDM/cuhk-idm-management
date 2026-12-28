@@ -92,7 +92,8 @@ SELECT CAST(id AS CHAR),'LINK',name,NULL,NULL,updated_time,updated_by,NULL,NULL,
     args.add((page - 1L) * size);
     var rows = d.db.queryForList("SELECT x.*,u.nickname " + query, args.toArray());
     for (var row : rows) row.put("canEdit", who.editsKnowledge(row.remove("creator_id")));
-    return Map.of("items", Access.out(rows), "folders", Access.out(folders), "total", count);
+    return Map.of("items", Access.out(rows), "folders", Access.out(folders), "total", count,
+        "manageBailian", access.managesMembers(who) && d.any("SELECT 1 FROM project WHERE id=? AND code='MGL' AND deleted=0", p));
   }
 
   public record Change(String name, Long folderId, Integer revision) {}

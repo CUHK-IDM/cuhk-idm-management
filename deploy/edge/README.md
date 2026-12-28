@@ -1,5 +1,12 @@
 # 共用 OpenResty 的独立部署
 
+### 同机部署的 MissGel 百炼配置
+
+仅生产环境将 MISSGEL_BAILIAN_PROJECT 设为 MissGel 的数字项目 ID。默认值 0 关闭同步。先创建 private/missgel-bailian，属主为 API 容器 UID 10001，属组为宿主机 missgel-workspace 的 GID，目录权限 2750。Compose 两个实例都挂载这个专用目录，只有当前活动版本执行同步。挂载配置更新后随正常发布切换，不需要重建数据库。
+
+同步复用启动配置的项目、根目录、文件唯一性、上传人权限和字段校验。输出文件 bailian.env 通过同目录原子替换，权限 0640，MissGel 网关通过 systemd 只读绑定目录。不要挂载整个知识库、单个文件或 Docker 套接字。首次切换前确认文件可读，后续不需要人工写入。目录不存在、文件重名或配置异常时保留旧文件，检查 API 的 MissGel Bailian 日志和知识库同步状态。恢复备份后复核源文件和正式站的配置状态。
+
+
 本目录供已有 HTTPS 入口的 Linux 服务器使用。站点为 [management.cuhkidm.com](https://management.cuhkidm.com/)。公开仓库只存代码、示例与配置模板。服务器运行所需的环境变量、数据库、用户上传和证书由部署方单独保存。
 
 [GitHub Actions 构建、发布和回退手册](ACTIONS.md) · 推送到 develop 或 main 自动验证和打包，生产切换需单独启用、批准并手动触发。

@@ -65,6 +65,7 @@ services:
       SERVER_SHUTDOWN: graceful
       SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 15s
       MANAGEMENT_RELEASE_ID: ${RELEASE:?required}
+      MISSGEL_BAILIAN_PROJECT: ${MISSGEL_BAILIAN_PROJECT:-0}
       LOGGING_LEVEL_COM_SHIMI_GOGOSCRUM: INFO
     ports: ["127.0.0.1:18988:8080"]
     networks: [private, edge]
@@ -73,6 +74,7 @@ services:
       - ./private/files:/lfs
       - ./private/logs:/srv/logs
       - ./private/schedule:/srv/schedule:ro
+      - ./private/missgel-bailian:/srv/missgel-bailian
   api_green:
     <<: *api
     profiles: [green]

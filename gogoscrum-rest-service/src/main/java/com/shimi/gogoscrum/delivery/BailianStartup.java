@@ -7,17 +7,22 @@ import java.util.*;
 import java.util.regex.Pattern;
 import org.springframework.http.*;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 /** One trusted project file. Never expose arbitrary knowledge files to developer tokens. */
 @RestController
 public class BailianStartup {
   private final DeveloperFiles files;
   private final Access access;
+  private final BailianPublisher publisher;
 
-  public BailianStartup(DeveloperFiles files, Access access) {
+  public BailianStartup(DeveloperFiles files, Access access, BailianPublisher publisher) {
     this.files = files;
     this.access = access;
+    this.publisher = publisher;
   }
 
   // A browser download uses the member's session. No token or secret in the URL.
@@ -26,14 +31,12 @@ public class BailianStartup {
   public ResponseEntity<byte[]> download(@PathVariable long p) {
     access.formal(p);
     Config config = read(files, p);
-    String text = "KB_WORKSPACE=" + config.KB_WORKSPACE() + "\nKB_CHAT_ID=" + config.KB_CHAT_ID()
-        + "\nDASHSCOPE_API_KEY=" + config.DASHSCOPE_API_KEY() + "\n";
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"MissGEL.env\"")
         .header("X-Content-Type-Options", "nosniff")
         .contentType(MediaType.APPLICATION_OCTET_STREAM)
-        .body(text.getBytes(StandardCharsets.UTF_8));
+        .body(config.bytes());
   }
 
   static final int LIMIT = 8192;
@@ -46,6 +49,10 @@ public class BailianStartup {
       Pattern.compile("([A-Z_]+)\\s*=\\s*([\"']?)([a-zA-Z0-9_.-]+)\\2");
 
   record Config(String KB_WORKSPACE, String KB_CHAT_ID, String DASHSCOPE_API_KEY) {
+    byte[] bytes() {
+      return ("KB_WORKSPACE=" + KB_WORKSPACE + "\nKB_CHAT_ID=" + KB_CHAT_ID
+          + "\nDASHSCOPE_API_KEY=" + DASHSCOPE_API_KEY + "\n").getBytes(StandardCharsets.UTF_8);
+    }
     @Override public String toString() { return "BailianStartup[redacted]"; }
   }
 
@@ -71,6 +78,15 @@ public class BailianStartup {
   }
 
   static Config read(DeveloperFiles files, long p) {
+    Source source = source(files, p);
+    Config config = contents(source);
+    files.d.log("BAILIAN_CONFIG_READ", source.id());
+    return config;
+  }
+
+  record Source(long id, String path, Path target) {}
+
+  static Source source(DeveloperFiles files, long p) {
     var d = files.d;
     if (!d.any("SELECT 1 FROM project WHERE id=? AND deleted=0 AND code='MGL'", p))
       throw DeveloperApi.missing();
@@ -98,17 +114,75 @@ public class BailianStartup {
         || !path.matches("/" + folder + "/[a-zA-Z0-9_-]+\\.env")) throw invalid();
     try {
       var target = files.base.resolve(path.substring(1));
-      if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)
-          || !target.toRealPath().getParent().equals(files.base.toRealPath().resolve(folder))) throw invalid();
-      try (var in = Files.newInputStream(target, LinkOption.NOFOLLOW_LINKS)) {
-        byte[] bytes = in.readNBytes(LIMIT + 1);
-        if (bytes.length > LIMIT) throw invalid();
-        Config result = parse(new String(bytes, StandardCharsets.UTF_8));
-        d.log("BAILIAN_CONFIG_READ", Delivery.num(row.get("id")));
-        return result;
-      }
+      if (!target.getParent().toRealPath().equals(files.base.toRealPath().resolve(folder))) throw invalid();
+      return new Source(Delivery.num(row.get("id")), path, target);
     } catch (IOException e) {
       throw invalid();
+    }
+  }
+
+  static Config contents(Source source) {
+    if (!Files.isRegularFile(source.target(), LinkOption.NOFOLLOW_LINKS)) throw invalid();
+    try (var in = Files.newInputStream(source.target(), LinkOption.NOFOLLOW_LINKS)) {
+        byte[] bytes = in.readNBytes(LIMIT + 1);
+        if (bytes.length > LIMIT) throw invalid();
+        return parse(new String(bytes, StandardCharsets.UTF_8));
+    } catch (IOException e) {
+      throw invalid();
+    }
+  }
+
+  @GetMapping("/projects/{p}/knowledge/startup/bailian/state")
+  public Map<String, Object> state(@PathVariable long p) {
+    var who = access.read(p);
+    Delivery.allow(access.managesMembers(who));
+    return Map.of("state", publisher.state(p));
+  }
+
+  @PostMapping("/projects/{p}/knowledge/startup/bailian/replace")
+  @Transactional
+  public void replace(@PathVariable long p, @RequestParam long id, @RequestParam String previous,
+      @RequestParam MultipartFile file) {
+    Delivery.allow(access.managesMembers(access.read(p)));
+    if (file.isEmpty() || file.getSize() > LIMIT) throw invalid();
+    var d = files.d;
+    d.one("SELECT id FROM project WHERE id=? FOR UPDATE", p);
+    Source old = source(files, p);
+    if (old.id() != id || !old.path().equals(previous))
+      throw new ApiProblem(409, "STARTUP_CHANGED", "", "配置已更新，请刷新后再替换");
+    String name = UUID.randomUUID() + ".env";
+    Path next = old.target().resolveSibling(name);
+    String path = old.path().substring(0, old.path().lastIndexOf('/') + 1) + name;
+    try {
+      byte[] bytes = parse(new String(file.getBytes(), StandardCharsets.UTF_8)).bytes();
+      if (next.getFileSystem().supportedFileAttributeViews().contains("posix"))
+        Files.createFile(next, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+            java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")));
+      else Files.createFile(next);
+      TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+        @Override public void afterCompletion(int status) {
+          try {
+            if (status == STATUS_ROLLED_BACK) Files.deleteIfExists(next);
+            if (status == STATUS_COMMITTED) {
+              if (!d.any("SELECT 1 FROM file WHERE full_path=?", old.path()))
+                Files.deleteIfExists(old.target());
+              publisher.refresh(p);
+            }
+          } catch (IOException | RuntimeException ex) {
+            BailianPublisher.warn("cleanup");
+          }
+        }
+      });
+      Files.write(next, bytes, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+      if (d.db.update("""
+          UPDATE file SET full_path=?,size=?,updated_time=NOW(),updated_by_user_id=?
+          WHERE id=? AND project_id=? AND full_path=? AND target_type='PROJECT_FILE'
+          """, path, bytes.length, d.uid(), id, p, previous) != 1)
+        throw new ApiProblem(409, "STARTUP_CHANGED", "", "配置已更新，请刷新后再替换");
+      d.log("BAILIAN_CONFIG_REPLACE", id);
+      d.signal(p, "KNOWLEDGE", id);
+    } catch (IOException e) {
+      throw new ApiProblem(503, "STARTUP_STORE", "", "保存未完成，原配置已保留");
     }
   }
 }
