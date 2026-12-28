@@ -103,6 +103,7 @@ public class GitHubIntake {
   @Async("asyncExecutor")
   @Scheduled(fixedDelay=4000,initialDelay=6000)
   public void sync() {
+    if (!ScheduledJobOwner.active()) return;
     if(!busy.compareAndSet(false,true)) return;
     try {
       for(var feed:d.db.queryForList(FEEDS+" WHERE f.polling=1 AND f.next_poll<=NOW() ORDER BY f.next_poll LIMIT 2")) {

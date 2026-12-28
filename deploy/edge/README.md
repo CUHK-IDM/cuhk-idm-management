@@ -25,11 +25,11 @@ bash deploy/edge/package.sh
 ## 首次安装
 
 1. 为子域名添加 A 记录。在原有 OpenResty 内新增该域名专属的虚拟主机。先仅启用 HTTP 的 ACME 验证路径。用 Certbot 的 webroot 模式签发该子域名证书。模板中的目录以 1Panel 默认挂载为例。
-2. 将 compose.yml 放在专用运行目录，建立 `releases/<提交号>/app.jar`、`private/files`、`private/logs`。后两个目录授权给容器用户 10001。为服务单独生成随机 MYSQL_ROOT_PASSWORD、MYSQL_PASSWORD、REMEMBER_KEY，连同 RELEASE 写入仅管理员可读的 .env。RELEASE 填目录名。
+2. 将 compose.yml 放在专用运行目录，建立 `releases/<提交号>/app.jar`、`private/files`、`private/logs`。后两个目录授权给容器用户 10001。为服务单独生成随机 MYSQL_ROOT_PASSWORD、MYSQL_PASSWORD、REMEMBER_KEY，连同 RELEASE 和 COMPOSE_PROFILES=blue 写入仅管理员可读的 .env。RELEASE 填目录名。将同一提交号写入只读挂载的 private/schedule/active，容器用户应可读。初始站点不放 .green 标记。
 3. 仅在首次空库启动时通过进程环境提供随机 BOOTSTRAP_PASSWORD。执行 `docker compose config --quiet` 和 `docker compose up -d`。核对健康接口及管理员创建后，清除该变量并执行 `docker compose up -d --no-deps --force-recreate api`。首次登录须改密。
 4. 将 web 目录作为独立静态版本，站点的 current 软链接指向该版本。部署证书更新钩子 cert-renew.sh，安装完整虚拟主机配置，先做 nginx -t 检查，再平滑重载。仅应用反向代理监听主机回环，数据库和缓存无主机端口。
 5. 验证 HTTPS、成员登录、管理登录、未经认证的项目读取返回 401、自助注册关闭。已有团队还应在授权测试项目核对 WebSocket 同步、文件访问和移动端。真实站点的业务数据不用于回归测试。
 
 ## 更新和恢复
 
-推送 GitHub 不会自动发布。切换前备份数据库、附件、配置和当前版本号，确保私密备份可恢复。升级时让 RELEASE 指向新目录，启动 API，健康检查成功后再切换静态目录链接。保留上个版本。数据库兼容时可还原链接和 RELEASE 后重建 API。若涉及不兼容的迁移，暂停写入，配套恢复原数据库与附件。不要对生产项目执行带删除卷参数的 Compose 命令。
+推送 GitHub 不会自动发布。切换前备份数据库、附件、配置和当前版本号，确保私密备份可恢复。升级与回退按 [Actions 手册](ACTIONS.md) 的双实例切换流程执行。若涉及不兼容的迁移，暂停写入，配套恢复原数据库与附件。不要对生产项目执行带删除卷参数的 Compose 命令。

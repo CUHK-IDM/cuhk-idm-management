@@ -1,11 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import store from '@/modules/store'
+import BaseLayout from '@/components/layout/BaseLayout.vue'
+import Login from '@/views/Login.vue'
 
 const routes = [
   {
     path: '/',
     name: 'Homepage',
-    component: () => import('@/components/layout/BaseLayout.vue'),
+    component: BaseLayout,
     redirect: {
       name: 'AdminLayout'
     },
@@ -13,7 +15,7 @@ const routes = [
       {
         path: '/login',
         name: 'Login',
-        component: () => import('@/views/Login.vue')
+        component: Login
       },
       {
         path: '/logout',

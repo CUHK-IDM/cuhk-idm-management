@@ -21,9 +21,14 @@ public interface IssueRepository extends GeneralRepository<Issue> {
 
     List<Issue> findBySprintId(Long sprintId);
 
-    @Query(value = "select new com.shimi.gogoscrum.issue.dto.IssueCountDto(i.issueGroup.id, count(i.id), 0.0D) " +
-            " from Issue i" +
-            " where i.type <> 'REQUIREMENT' and i.sprint.id = :sprintId group by i.issueGroup")
+    // Start with the sprint's own columns, so that even empty columns get a zero.
+    @Query("""
+            select new com.shimi.gogoscrum.issue.dto.IssueCountDto(g.id, count(i.id), 0.0D)
+            from Sprint s join s.project p join p.issueGroups g
+            left join Issue i on i.sprint = s and i.project = p and i.issueGroup = g and i.type <> 'REQUIREMENT'
+            where s.id = :sprintId
+            group by g.id, g.seq order by g.seq, g.id
+            """)
     List<IssueCountDto> countIssueByStatus(Long sprintId);
 
     /**

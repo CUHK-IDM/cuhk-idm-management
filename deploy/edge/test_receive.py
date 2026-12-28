@@ -21,7 +21,7 @@ class ReleaseTest(unittest.TestCase):
         old = self.api / "releases/old/app.jar"
         old.parent.mkdir(parents=True)
         old.write_bytes(b"old")
-        (self.api / ".env").write_bytes(b"RELEASE=old\nOTHER=untouched\n")
+        (self.api / ".env").write_bytes(b"RELEASE=old\nCOMPOSE_PROFILES=blue\nOTHER=untouched\n")
         (self.site / "releases/old").mkdir(parents=True)
         (self.site / "current").symlink_to("releases/old")
         self.sha = os.environ["GITHUB_SHA"]
@@ -34,7 +34,7 @@ class ReleaseTest(unittest.TestCase):
         header = f"{revision or self.sha} {sha256(data).hexdigest()}\n"
         return BytesIO(header.encode() + data)
 
-    def publish(self, fail=False):
+    def publish(self, fail=False, warm_error=None, wrong_port=False):
         def fetch(path):
             if path == "/api/health":
                 return b"true"
@@ -43,9 +43,25 @@ class ReleaseTest(unittest.TestCase):
             name = "admin/index.html" if path == "/admin/" else "index.html"
             return (self.site / "current" / name).read_bytes()
 
+        def inspect(args, **_):
+            if args[0] == "docker":
+                return json.dumps(self.mounts)
+            return b"X-Management-Slot: blue\r\n" if wrong_port else b"X-Management-Slot: green\r\n"
+
+        def preflight(port):
+            self.assertEqual(port, 18987)
+            self.assertEqual(os.readlink(self.site / "current"), "releases/old")
+            self.assertEqual((self.api / "private/schedule/active").read_text().strip(), "old")
+            if warm_error:
+                raise warm_error
+
         with patch.object(receive, "fetch", side_effect=fetch), \
-             patch.object(receive.subprocess, "check_output", return_value=json.dumps(self.mounts)), \
+             patch.object(receive.subprocess, "check_output", side_effect=inspect), \
+             patch.object(receive, "require_capacity"), \
+             patch.object(receive, "warm", side_effect=preflight), \
+             patch.object(receive, "stop_slot") as stop, \
              patch.object(receive, "compose", return_value="f" * 64):
+            self.stop = stop
             receive.deploy(self.api, self.site, self.stream())
 
     def test_check_only(self):
@@ -62,7 +78,11 @@ class ReleaseTest(unittest.TestCase):
     def test_real_package(self):
         self.publish()
         self.assertEqual(os.readlink(self.site / "current"), f"releases/{self.sha}")
-        self.assertEqual((self.api / ".env").read_text(), f"RELEASE={self.sha}\nOTHER=untouched\n")
+        self.assertEqual((self.api / ".env").read_text(), f"RELEASE={self.sha}\nCOMPOSE_PROFILES=green\nOTHER=untouched\n")
+        self.assertTrue((self.site / "current/.green").is_file())
+        self.assertEqual(os.readlink(self.site / "previous"), "releases/old")
+        self.assertEqual((self.api / "private/schedule/active").read_text().strip(), self.sha)
+        self.stop.assert_called_once_with(self.api, "blue")
         self.assertFalse((self.site / "current/app.jar").exists())
         self.assertEqual((self.api / "releases" / self.sha / "app.jar").stat().st_mode & 0o777, 0o644)
 
@@ -70,7 +90,20 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Unexpected static version"):
             self.publish(fail=True)
         self.assertEqual(os.readlink(self.site / "current"), "releases/old")
-        self.assertEqual((self.api / ".env").read_bytes(), b"RELEASE=old\nOTHER=untouched\n")
+        self.assertEqual((self.api / ".env").read_bytes(), b"RELEASE=old\nCOMPOSE_PROFILES=blue\nOTHER=untouched\n")
+        self.stop.assert_called_once_with(self.api, "green")
+
+    def test_failed_warmup_leaves_old_service(self):
+        with self.assertRaisesRegex(RuntimeError, "warmup"):
+            self.publish(warm_error=RuntimeError("warmup"))
+        self.stop.assert_called_once_with(self.api, "green")
+        self.assertEqual(os.readlink(self.site / "current"), "releases/old")
+
+    def test_wrong_port_rolls_back(self):
+        with self.assertRaisesRegex(RuntimeError, "Incorrect live API slot"):
+            self.publish(wrong_port=True)
+        self.assertEqual(os.readlink(self.site / "current"), "releases/old")
+        self.stop.assert_called_once_with(self.api, "green")
 
     def test_unknown_mount_refused(self):
         self.mounts[0]["RW"] = True

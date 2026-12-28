@@ -653,6 +653,7 @@ SELECT * FROM (
 
   @Scheduled(cron = "${delivery.reminder-cron:0 0 9 * * *}")
   public void daily() {
+    if (!ScheduledJobOwner.active()) return;
     remind();
   }
 

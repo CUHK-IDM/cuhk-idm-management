@@ -2,13 +2,18 @@ import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'url'
 import UnoCSS from 'unocss/vite'
+import Components from 'unplugin-vue-components/vite'
+import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd())
 
   return {
     base: '/admin/',
-    plugins: [vue(), UnoCSS()],
+    plugins: [
+      vue(), UnoCSS(),
+      Components({ dirs: [], dts: false, resolvers: [ElementPlusResolver({ directives: false })] })
+    ],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url))
@@ -31,7 +36,14 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       target: 'es2015',
-      cssTarget: 'chrome78'
+      cssTarget: 'chrome78',
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            framework: ['vue', 'vue-router', 'vue-i18n', 'axios', 'dayjs', 'qs']
+          }
+        }
+      }
     }
   }
 })

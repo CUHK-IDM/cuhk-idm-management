@@ -1,7 +1,9 @@
 package com.shimi.gogoscrum.issue.service;
 
 import com.shimi.gogoscrum.common.util.DateTimeUtil;
+import com.shimi.gogoscrum.delivery.ScheduledJobOwner;
 import com.shimi.gogoscrum.issue.dto.IssueCountDto;
+import com.shimi.gogoscrum.issue.repository.IssueRepository;
 import com.shimi.gogoscrum.sprint.model.Sprint;
 import com.shimi.gogoscrum.sprint.model.SprintIssueCount;
 import com.shimi.gogoscrum.sprint.service.SprintService;
@@ -21,14 +23,18 @@ public class IssueTaskScheduler {
     private static final Logger log = LoggerFactory.getLogger(IssueTaskScheduler.class);
     public static final int MAX_SPRINT_SPAN_DAYS = 365;
 
-    @Autowired
-    private IssueService issueService;
+    private final IssueRepository issues;
+    private final SprintService sprintService;
 
     @Autowired
-    private SprintService sprintService;
+    public IssueTaskScheduler(IssueRepository issues, SprintService sprintService) {
+        this.issues = issues;
+        this.sprintService = sprintService;
+    }
 
     @Scheduled(cron = "0 0 2 ? * *")
     public void countDailyIssueByStatus() {
+        if (!ScheduledJobOwner.active()) return;
         long currentTimeMillis = System.currentTimeMillis();
 
         if (log.isTraceEnabled()) {
@@ -73,7 +79,8 @@ public class IssueTaskScheduler {
 
             Date endingOfYesterday = DateTimeUtil.getEndingOfYesterday();
             String dateLabel = new SimpleDateFormat("yyyy-MM-dd").format(endingOfYesterday);
-            dailyCounts.put(dateLabel, issueService.countIssueByStatus(sprintId));
+            // This job has no web principal. IDs come exclusively from findAllActiveSprints().
+            dailyCounts.put(dateLabel, issues.countIssueByStatus(sprintId));
 
             sprintIssueCount.setDailyCounts(dailyCounts);
 

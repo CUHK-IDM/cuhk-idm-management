@@ -23,6 +23,10 @@ mkdir -p "$tmp/web/admin"
 cp "$jar" "$tmp/app.jar"
 cp -R gogoscrum-web-client/dist/. "$tmp/web/"
 cp -R gogoscrum-web-admin/dist/. "$tmp/web/admin/"
+# Keep original files for identity requests. OpenResty negotiates the compressed
+# representation and sends Vary: Accept-Encoding for both.
+find "$tmp/web/assets" "$tmp/web/admin/assets" -type f \
+  \( -name '*.css' -o -name '*.js' -o -name '*.svg' \) -size +1k -exec gzip -9 -n -k {} +
 find "$tmp/web" -name .DS_Store -delete
 if find "$tmp/web" \( -type l -o -name '.env*' -o -name '*.key' -o -name '*.pem' -o -name '*.map' \) -print | grep .; then
   echo "静态资源含非预期文件，发布已停止。" >&2

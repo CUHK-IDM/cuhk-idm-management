@@ -34,6 +34,7 @@ class DeveloperFiles {
 
   @Scheduled(fixedDelay = 3600000)
   public void cleanup() {
+    if (!ScheduledJobOwner.active()) return;
     d.db.update("DELETE FROM developer_attachment WHERE expires_ms<?", System.currentTimeMillis());
     d.db.update("DELETE FROM developer_receipt WHERE created_at<DATE_SUB(NOW(),INTERVAL 90 DAY)");
   }

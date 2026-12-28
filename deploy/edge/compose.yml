@@ -34,7 +34,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-  api:
+  api: &api
+    profiles: [blue]
     image: eclipse-temurin:21-jre-alpine
     restart: unless-stopped
     mem_limit: 680m
@@ -61,6 +62,9 @@ services:
       SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
       SERVER_SERVLET_SESSION_COOKIE_HTTPONLY: "true"
       SERVER_TOMCAT_THREADS_MAX: 60
+      SERVER_SHUTDOWN: graceful
+      SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 15s
+      MANAGEMENT_RELEASE_ID: ${RELEASE:?required}
       LOGGING_LEVEL_COM_SHIMI_GOGOSCRUM: INFO
     ports: ["127.0.0.1:18988:8080"]
     networks: [private, edge]
@@ -68,6 +72,11 @@ services:
       - ./releases/${RELEASE:?required}/app.jar:/srv/app.jar:ro
       - ./private/files:/lfs
       - ./private/logs:/srv/logs
+      - ./private/schedule:/srv/schedule:ro
+  api_green:
+    <<: *api
+    profiles: [green]
+    ports: ["127.0.0.1:18987:8080"]
 networks:
   private: {internal: true}
   edge: {}
