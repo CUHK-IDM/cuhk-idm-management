@@ -1,0 +1,25 @@
+{
+  "projectId": "1585299530750930901",
+  "code": "SHOP-12",
+  "title": "兑换记录按日期筛选",
+  "sprintId": "1585299530750930902",
+  "description": "会员按北京时间筛选自己的兑换记录，日期包含首尾，最多 31 天。",
+  "existingTasks": [],
+  "attachments": [
+    {
+      "fileId": "1585299530750930990",
+      "name": "筛选补充说明.docx",
+      "source": "requirement",
+      "state": "ready",
+      "required": true
+    }
+  ],
+  "revision": 3,
+  "status": "DESIGNING",
+  "designVersion": 0,
+  "nextDesignVersion": 1,
+  "actions": [
+    "saveDraft",
+    "readAttachment"
+  ]
+}

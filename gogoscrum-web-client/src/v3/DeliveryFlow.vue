@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
+import DeveloperPrompts from './DeveloperPrompts.vue'
 import { aiText, defaultPrompt } from './resources'
 const flow = [
   [
@@ -85,6 +86,7 @@ async function copy() {
         /login、/admin/、/api/health。切换失败尝试恢复旧应用，数据库与上传文件需单独核对。
       </p>
     </div>
+    <DeveloperPrompts />
     <div class="line">
       <h3>AI 开发提示词</h3>
       <div class="actions">

@@ -27,11 +27,11 @@ public class MemberApi {
     if (manager) menus.add("overview");
     if (w.formal()) menus.add("my");
     menus.add("board");
+    if (w.formal() || w.admin()) menus.add("sprints");
     if (a.seesRequirements(w)) menus.add("requirements");
     menus.add("tasks");
     menus.add("cases");
     if (w.formal() || w.admin()) menus.add("outputs");
-    if (w.formal() || w.admin()) menus.add("sprints");
     menus.add("discussions");
     if (w.formal() || w.admin()) menus.add("resources");
     menus.add("knowledge");
@@ -66,9 +66,11 @@ public class MemberApi {
     m.put(
         "settings",
         d.db.queryForMap(
-            "SELECT due_soon_days,stale_days,permission_revision FROM project WHERE id=?", p));
+            "SELECT due_soon_days,stale_days,permission_revision,design_review_enabled FROM project WHERE id=?", p));
     return m;
   }
+
+  @org.springframework.beans.factory.annotation.Autowired private DeveloperGuide developerGuide;
 
   @GetMapping("/projects/{p}/help-scope")
   public Map<String,Object> help(@PathVariable long p) {
@@ -82,8 +84,21 @@ public class MemberApi {
         "SELECT 1 FROM issue WHERE project_id=? AND tester_id=?",p,w.user())));
     scope.put("designs", a.seesRequirements(w) && w.formal() && (!w.restricted() || d.any(
         "SELECT 1 FROM issue WHERE project_id=? AND type='REQUIREMENT' AND owner_id=?",p,w.user())));
-    scope.put("reviews", a.seesRequirements(w) && w.formal() && !w.has("ASSISTANT") && (w.pm() || d.any(
+    boolean reviewActive = d.any("SELECT 1 FROM project WHERE id=? AND design_review_enabled=1",p)
+        || d.any("SELECT 1 FROM issue WHERE project_id=? AND requirement_status='REVIEWING'",p);
+    scope.put("reviews", reviewActive && a.seesRequirements(w) && w.formal() && !w.has("ASSISTANT") && (w.pm() || d.any(
         "SELECT 1 FROM issue WHERE project_id=? AND type='REQUIREMENT' AND review_user_id=?",p,w.user())));
+    // Only project managers receive unverified or private repository names.
+    if (w.formal() || w.admin()) {
+      boolean manager = a.managesMembers(w);
+      var repositories = d.db.queryForList(
+          "SELECT repo FROM github_repository_binding WHERE project_id=? AND (is_private=0 OR ?) ORDER BY repo", String.class, p, manager);
+      if (manager) repositories.addAll(d.db.queryForList(
+          "SELECT repo FROM project_repository_reference WHERE project_id=? ORDER BY repo", String.class, p));
+      scope.put("codeRepositories", repositories);
+      scope.put("projectCode", d.one("SELECT code FROM project WHERE id=?", p).get("code"));
+    }
+    scope.put("developer",developerGuide.chapters(w,Boolean.TRUE.equals(scope.get("designs")),Boolean.TRUE.equals(scope.get("participates"))));
     return scope;
   }
 
@@ -171,6 +186,18 @@ WHERE m.project_id=? ORDER BY FIELD(m.role,'OWNER','MANAGER','DEVELOPER','GUEST'
                 in.revision())
             != 1) throw conflict();
     d.log(in.enabled() ? "ROLE_RESTRICTION_ON" : "ROLE_RESTRICTION_OFF", p);
+    d.signal(p, "PERMISSION", p);
+  }
+
+  @PutMapping("/projects/{p}/design-review")
+  public void designReview(@PathVariable long p, @RequestBody Switch in) {
+    var w = a.who(p);
+    allow(w.realPm() || w.admin());
+    require(in.enabled() != null, "请选择需求设计评审模式");
+    if (in.revision() == null || d.db.update(
+        "UPDATE project SET design_review_enabled=?, permission_revision=permission_revision+1 WHERE id=? AND permission_revision=?",
+        in.enabled(), p, in.revision()) != 1) throw conflict();
+    d.log(in.enabled() ? "DESIGN_REVIEW_ON" : "DESIGN_REVIEW_OFF", p);
     d.signal(p, "PERMISSION", p);
   }
 

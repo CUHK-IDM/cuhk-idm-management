@@ -1,0 +1,11 @@
+{
+  "revision": 2,
+  "content": "已整理兑换查询的日期边界与错误响应示例，供前端联调。跨月场景待验证。",
+  "outputs": [
+    {
+      "title": "兑换接口联调说明",
+      "url": "https://docs.example.org/shop/redemptions",
+      "kind": "DOC"
+    }
+  ]
+}

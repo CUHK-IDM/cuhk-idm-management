@@ -51,7 +51,7 @@ const purposes = {
 }
 // 流程图、正文、索引和页面导览均从同一权限快照生成。
 // 步骤 = [标题, 操作说明, 可核对的例子或结果, 关联章节]；节点 = [阶段, 意义, 章节]。
-export function helpTopics(scope, canAddCases = false) {
+export function helpTopics(scope, canAddCases = false, apiBase = '/api/developer/v1', projectId = '{projectId}') {
   const { menus, can, roles, participates, tests, reviews, designs } = scope
   const has = (id) => menus.includes(id)
   const req = has('requirements'),
@@ -117,7 +117,7 @@ export function helpTopics(scope, canAddCases = false) {
       ],
       req && [
         '需求与需求设计',
-        '需求说明需要解决的问题、面向对象和预期结果。需求设计把目标细化为可执行的业务规则、交互、数据约束与异常处理。评审通过后归档的设计版本，是任务拆解与验证的共同依据。',
+        '需求说明需要解决的问题、面向对象和预期结果。需求设计把目标细化为可执行的业务规则、交互、数据约束与异常处理。已归档的设计版本，是任务拆解与验证的共同依据。',
         '一条需求可以拆成多项工作任务。设计归档确认方案，任务归档确认实际交付。',
         'reqFlow'
       ],
@@ -185,7 +185,7 @@ export function helpTopics(scope, canAddCases = false) {
     [
       [
         '创建项目，确定协作边界',
-        '项目创建人确定项目名称、项目代码和规划模板。保存后建立独立的项目空间，后续的成员、迭代和工作记录都归属于该项目。',
+        '项目创建人确定项目名称与项目代码，系统默认采用敏捷迭代。保存后建立独立的项目空间，后续的成员、迭代和工作记录都归属于该项目。',
         '进入项目后，先核对左上角项目名称，避免在不同项目中登记同一项工作。',
         has('settings') ? 'settings' : 'terms'
       ],
@@ -204,7 +204,7 @@ export function helpTopics(scope, canAddCases = false) {
       req
         ? [
             '明确需求并归档设计',
-            '需求排入迭代后，需求负责人编写设计，评审人核对规则和边界。打回时修改并重新提交，通过后形成可追溯的设计版本。',
+            '需求排入迭代后，负责人提交设计即归档。开启评审时，评审人先核对规则和边界。打回时修改并重新提交，通过后形成可追溯的设计版本。',
             '设计已归档后才能依据该版本拆解工作。已确认的设计发生变更时，要重新核对受影响的任务和用例。',
             'reqFlow'
           ]
@@ -318,13 +318,13 @@ export function helpTopics(scope, canAddCases = false) {
       [
         [
           '排期与分工',
-          '需求负责人负责编写设计，评审人负责核对设计能否满足需求。',
-          '设计截止约束方案提交，需求截止约束整体交付。两者之间需预留执行和测试时间。',
+          '负责人编写设计，默认提交后直接归档。若项目开启评审，提交后由评审人核对。',
+          '仅开启评审时需要填写截止时间。设计截止约束方案提交，需求截止约束整体交付。两者之间需预留执行和测试时间。',
           'requirements'
         ],
         [
           '设计与评审',
-          '设计草稿供继续编写，提交后进入评审。打回时按意见补齐规则再提交。通过后归档为一个设计版本，作为后续工作的依据。',
+          '设计草稿供继续编写，只有开启评审时提交才进入评审。打回时按意见补齐规则再提交。通过后归档为一个设计版本，作为后续工作的依据。',
           '退回时应指出缺失的规则或验收边界。修改后将再次评审。',
           'requirements'
         ],
@@ -344,13 +344,13 @@ export function helpTopics(scope, canAddCases = false) {
       {
         flow: [
           ['待设计', '准备规则', 'requirements'],
-          ['待评审', '核对边界', 'requirements'],
+          ...(scope.settings?.design_review_enabled ? [['待评审', '核对边界', 'requirements']] : []),
           ['设计归档', '可拆解', 'requirements'],
           ['实施中', '关联任务', 'taskFlow'],
           ['完成', '核对进度', 'requirements']
         ],
         backs: [
-          ['打回', '回到设计，修改后再评审', 'requirements'],
+          ...(scope.settings?.design_review_enabled ? [['打回', '回到设计，修改后再评审', 'requirements']] : []),
           ['规则改变', '新版本重新核对', 'requirements']
         ]
       }
@@ -552,18 +552,18 @@ export function helpTopics(scope, canAddCases = false) {
     [
       [
         '找到记录',
-        '左侧打开「需求」，先选上方状态页签，再在筛选栏选迭代或输入名称、编号。点需求行进入详情，读顶部负责人、评审人和截止日。',
+        '左侧打开「需求」，先选上方状态页签，再在筛选栏选迭代或输入名称、编号。点需求行进入详情，查看负责人，启用评审后还可查看评审人和截止日。',
         '找不到时先切回「全部」，清空关键词并检查迭代。'
       ],
       can.createRequirement && [
         '建立需求',
-        '点列表右上角「新建需求」。先写名称，核对迭代起止日期，再选所属迭代和来源。编号由项目代号和流水号组成，创建后自动生成。选择需求负责人（编写设计的人）和评审人（核对规则的人）。同一人兼任时注意自评审提示。',
+        '点列表右上角「新建需求」。先写名称，核对迭代起止日期，再选所属迭代和来源。编号由项目代号和流水号组成，创建后自动生成。选择需求负责人（编写设计的人）。开启评审时还需选评审人（核对规则的人）。同一人兼任时注意自评审提示。',
         '用业务对象和需要实现的能力命名，便于后续按名称查询。迭代列表为空时先确认项目已排期。',
         'sprints'
       ],
       can.createRequirement && [
         '排好期限并创建',
-        '先填必填的「设计截止」，再选填「需求截止」，后者不能早于前者。设置优先级，写使用场景和预期收益，按需加附件。核对「设计对执行人员公开」后点右下「创建需求」。',
+        '开启评审时先填「设计截止」，再选填「需求截止」，后者不能早于前者。设置优先级，写使用场景和预期收益，按需加附件。核对「设计对执行人员公开」后点右下「创建需求」。',
         '回到列表按名称检索，确认状态为待设计。不要把敏感资料贴到公开给执行人员的内容中。'
       ],
       [
@@ -573,7 +573,7 @@ export function helpTopics(scope, canAddCases = false) {
       ],
       designs && [
         '提交设计',
-        '进入由你负责的待设计记录，点顶部「编写设计」。在「设计说明」按场景、操作、正常结果、异常结果编写，按需添加附件。离开前可点「保存草稿」，写完点「提交评审」。',
+        '进入由你负责的待设计记录，点顶部「编写设计」。在「设计说明」按场景、操作、正常结果、异常结果编写，按需添加附件。离开前可点「保存草稿」，写完点「提交并归档」。如开启评审，点「提交评审」或按提示自评审归档。',
         '保存草稿不会进入评审。自评审时按钮为「提交并归档（自评审）」。'
       ],
       reviews && [
@@ -997,7 +997,7 @@ export function helpTopics(scope, canAddCases = false) {
     [
       [
         '项目信息',
-        '新项目从左上角项目名称下拉框点「新建项目」。填写名称和 3 至 6 位大写英文字母的项目代码，选择「敏捷迭代」或「阶段制 · 预建八个阶段」并保存。已有项目直接核对项目名、编号、描述、起止日期和所有者。\n在下方「代码仓库」点「关联 GitHub 仓库」，填写 owner/repo 或仓库首页地址。打开「采集设置」选择分支和采集方式后保存。',
+        '新项目从左上角项目名称下拉框点「新建项目」。填写名称和 3 至 6 位大写英文字母的项目代码，使用默认的敏捷迭代并保存。项目经理或管理员可在「成员与小组」开启需求设计评审，默认关闭，关闭后在途评审照常处理。已有项目直接核对项目名、编号、描述、起止日期和所有者。\n在下方「代码仓库」点「关联 GitHub 仓库」，填写 owner/repo 或 HTTPS 克隆地址。私有仓库可先「仅登记地址」，待 GitHub App 获得该仓库只读授权后点击「验证关联」。登记期间不会采集。关联成功后打开「采集设置」选择分支和采集方式后保存。',
         '项目代码会用于生成工作编号。首次采集只记录起点，需要历史记录时点「补采最近 20 条」。',
         'outputs'
       ],
@@ -1062,6 +1062,23 @@ export function helpTopics(scope, canAddCases = false) {
       links: ['tasks', 'knowledge']
     }
   )
+  if (scope.can.formal && scope.developer) {
+    const project = apiBase + '/projects/' + projectId
+    const example = scope.projectCode || 'SHOP'
+    const routes = {
+      design: 'GET ' + project + '/requirements/' + example + '-12?view=design\nPUT ' + project + '/requirements/' + example + '-12/design/draft',
+      plan: 'GET ' + project + '/requirements/' + example + '-12?view=planning\nPOST ' + project + '/requirements/' + example + '-12/tasks/batch',
+      progress: 'GET ' + project + '/tasks/' + example + '-T13\nPOST ' + project + '/tasks/' + example + '-T13/progress'
+    }
+    add('developer', '开发者手册', '通过个人访问令牌让外部工具按你的权限读取和录入资料。使用右上角头像打开个人设置。', [
+      ['生成令牌', '选择「开发者令牌 → 新建令牌」，输入工具名称、项目、有效期和所需权限。一次只授权必要的项目和操作。保存后立即复制到工具的安全凭据库。','完整值只显示一次。不要粘贴到对话、项目提示词或代码中。'],
+      ['验证身份', '以 ' + apiBase + ' 为根地址。请求头使用 Authorization: Bearer <个人令牌>，不要携带 Cookie。先 GET ' + apiBase + '/me 校验 userId、有效期、项目及 capabilities。项目路径 P = ' + project + '。','401 表示令牌缺失或失效。过期时从原入口重新生成，再核对账户一致。403 请核对授权项目、操作范围及当前分工。'],
+      ['准备调用', '在「项目资源 → 提交与部署 → 自动录入提示词」复制所需场景的模板，填写真实编号与工作要求。也可自行编写脚本。成功写入立即生效。','所有 ID 传字符串，时间必须带时区。提交 JSON 时指定 Content-Type: application/json。每次写入附加独立的 Idempotency-Key（UUID）。','resources'],
+      ...scope.developer.map(x=>[x.title, x.purpose+'\n授权范围　'+x.scopes+'\n'+x.route+'\n示例地址（请换成真实编号）\n'+(routes[x.id] || routes.plan), x.example]),
+      scope.developer.some(x=>x.id==='design'||x.id==='progress') && ['上传附件','使用对应对象路径下的 POST /files，multipart 表单字段为 file。需要 files:write 和该对象的写入权限。单文件不超过 20 MiB，暂存 24 小时，返回的 fileId 仅限当前项目、对象及本人。','每条记录最多 20 个附件。'],
+      ['核对结果和重试','收到成功回执后核对编号和状态。网络中断先 GET ' + project + '/receipts/{原UUID}。同一操作重试必须沿用原键和正文，避免重复录入。409 表示版本或内容冲突，先比对差异，422 按 errors[].path 修正。','工具不再使用时，从个人设置撤销令牌。重新生成会立即停用旧值。']
+    ], {kind:'开发者',links:['resources','tasks']})
+  }
   const available = new Set(topics.map((t) => t.id))
   for (const t of topics) {
     t.links = t.links.filter((id) => available.has(id))

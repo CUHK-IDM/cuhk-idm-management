@@ -66,6 +66,14 @@ async function refreshAll() {
 }
 
 // ---------- 权限开关与设置 ----------
+async function setDesignReview(enabled) {
+  try {
+    await api.put('/projects/' + p + '/design-review', { enabled, revision: act.value.revision })
+    ElMessage.success(enabled ? '已开启需求设计评审' : '后续设计提交将直接归档')
+  } finally {
+    await refreshAll()
+  }
+}
 async function toggle(enabled) {
   try {
     await ElMessageBox.confirm(
@@ -173,6 +181,16 @@ const ROLE_TAG = { PM: 'danger', ASSISTANT: 'success', PRODUCT: 'warning', LEAD:
       <div v-if="me.can?.manageSettings" class="mode-right">
         <span class="delivery-muted">即将到期提前 {{ me.settings?.due_soon_days }} 天提醒，{{ me.settings?.stale_days }} 个工作日无进展视为停滞</span>
         <el-button link type="primary" @click="openSettings">修改提醒设置</el-button>
+      </div>
+    </div>
+
+    <div class="delivery-card mode" v-if="me.can?.manageSettings">
+      <div>
+        <b>需求设计评审</b>
+        <el-switch :model-value="act.designReview" aria-label="需求设计评审" style="margin-left: 10px" @change="setDesignReview" />
+        <p class="delivery-muted">
+          {{ act.designReview ? '提交设计后由评审人确认。已有需求如缺评审人或设计截止日期，请先编辑补齐。' : '提交设计即归档，可直接拆解任务。无需填写评审人和截止日期，已送审的设计仍按原流程处理。' }}
+        </p>
       </div>
     </div>
 

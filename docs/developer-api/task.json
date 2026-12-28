@@ -1,0 +1,20 @@
+{
+  "projectId": "1585299530750930901",
+  "code": "SHOP-T13",
+  "name": "兑换查询增加日期与身份校验",
+  "revision": 2,
+  "status": "DEV",
+  "description": "校验日期成对出现，按北京时间处理日期区间，从会话限定会员身份。保留原分页。",
+  "criteria": "AC1 只返回当前会员且首尾日期均包含。AC2 无效区间不得返回记录。",
+  "actions": [
+    "addProgress"
+  ],
+  "milestones": [
+    {
+      "id": "1585299530750930919",
+      "name": "接口联调",
+      "done": false
+    }
+  ],
+  "outputs": []
+}

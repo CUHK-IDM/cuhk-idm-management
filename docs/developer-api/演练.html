@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>个人令牌与自动录入 · 离线演练</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f9;color:#18333d;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1180px;margin:auto;padding:0 28px 40px}header,nav,.line{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header{padding:18px 0;border-bottom:1px solid #d8e0e5}h1{font-size:26px;margin:22px 0 2px}h2{font-size:18px;margin:0 0 6px}
+p{margin:4px 0 12px}small,.hint,label{color:#536876;font-size:13px}.grid{display:grid;grid-template-columns:320px minmax(0,1fr);align-items:start;gap:18px;margin-top:18px}
+aside,article{padding:21px;background:#fff;border:1px solid #dce4e8;border-radius:13px;min-width:0}
+button,select,input{font:inherit;padding:8px 12px;background:white;color:#253e47;border:1px solid #c9d6da;border-radius:7px;cursor:pointer}
+select,input{width:100%;margin:4px 0 12px;font-size:14px}label{display:block}button:hover{border-color:#006d60}button:disabled{opacity:.5;cursor:default}
+.primary,button[aria-pressed=true]{color:white;background:#006d60;border-color:#006d60}.wide{width:100%}
+nav{justify-content:start;margin:15px 0;gap:6px}nav button{font-size:14px}
+.tag{font-size:13px;background:#e2f5ef;color:#016758;padding:4px 9px;border-radius:5px}
+.box,.warning,.good{padding:13px;border-radius:9px;margin:12px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.box{background:#f2f6f8}.warning{color:#904215;background:#fff3e3}.good{color:#005d52;background:#e6f6f1}
+#log:empty{display:none}#log{font-size:14px}details{border-top:1px solid #dce4e8;margin-top:15px;padding:12px 0 0}
+summary{cursor:pointer;color:#006d60}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 Consolas,monospace}
+hr{border:0;border-top:1px solid #dce4e8;margin:18px 0}
+@media(max-width:790px){main{padding:0 14px 24px}.grid{grid-template-columns:1fr}article,aside{padding:16px}nav button{padding:6px 9px}}
+</style></head>
+<body>
+<main>
+<header><strong>Management　/　开发者接口</strong><span class="tag">离线演练 · 虚构账号 · 不连接平台</span></header>
+<h1>一次授权，按本人权限录入</h1>
+<p class="hint">左侧模拟个人设置，右侧模拟外部工具。三个示例使用独立的业务时点，切换时可重复演练。请勿提供真实令牌。</p>
+<div class="grid">
+<aside>
+<h2>个人设置 · 开发者令牌</h2>
+<p class="hint">示例项目　SHOP · 积分商城</p>
+<label>模拟登录成员<select id="role"><option value="me">沈宁 · 项目经理兼需求负责人</option><option value="me-dev">林澄 · 开发人员</option></select></label>
+<label>有效期<select id="duration"><option value="1">1 小时</option><option value="24" selected>1 天</option><option value="168">7 天</option><option value="720">30 天</option><option value="custom">自定义截止时间</option></select></label>
+<input type="datetime-local" id="deadline" aria-label="自定义截止时间" hidden>
+<label>权限范围<select id="range"><option value="full">当前角色可用的读写权限</option><option value="read">仅查询</option></select></label>
+<button class="primary wide" id="issue">生成演示令牌</button>
+<div id="identity" class="box" role="status"></div>
+<div class="line"><button id="expire">模拟过期</button><button id="revoke">撤销</button></div>
+<hr>
+<small>真实令牌仅在生成时展示一次。演练只模拟状态，不创建或保存任何凭据。</small>
+</aside>
+<article>
+<div class="line"><h2>外部工具 · 示例调用</h2><button id="verify">校验令牌</button></div>
+<nav><button id="design">录入已有设计</button><button id="plan">批量派单</button><button id="progress">提交非 GitHub 成果</button></nav>
+<strong id="subject"></strong><div class="box" id="work"></div>
+<p class="hint" id="effect"></p>
+<button class="primary" id="send">模拟直接录入</button>
+<div class="good" id="log" role="status"></div>
+<details><summary>查看请求体与返回结果</summary><pre id="payload"></pre></details>
+</article>
+</div>
+</main>
+<script type="application/json" id="fixtures">
+{
+  "design-context.json": {
+    "projectId": "1585299530750930901",
+    "code": "SHOP-12",
+    "title": "兑换记录按日期筛选",
+    "sprintId": "1585299530750930902",
+    "description": "会员按北京时间筛选自己的兑换记录，日期包含首尾，最多 31 天。",
+    "existingTasks": [],
+    "attachments": [
+      {
+        "fileId": "1585299530750930990",
+        "name": "筛选补充说明.docx",
+        "source": "requirement",
+        "state": "ready",
+        "required": true
+      }
+    ],
+    "revision": 3,
+    "status": "DESIGNING",
+    "designVersion": 0,
+    "nextDesignVersion": 1,
+    "actions": [
+      "saveDraft",
+      "readAttachment"
+    ]
+  },
+  "attachment.json": {
+    "fileId": "1585299530750930990",
+    "chunks": [
+      {
+        "location": "第 2 段",
+        "text": "未选择日期时沿用原查询。选择日期时须同时设置开始和结束日期。无结果时提供清空筛选入口。"
+      }
+    ],
+    "complete": true
+  },
+  "design.json": {
+    "revision": 3,
+    "content": "目标与范围\n会员按日期查看自己的兑换记录。保留现有分页，不修改导出。\n\n操作和数据规则\n不传日期维持原查询。填写日期后两项必填，按北京时间自然日计算，包含起止日，跨度最多 31 天。后端从登录态获取会员身份。查询区间从开始日零点到结束日次日零点前。重查时返回第一页。\n\n验收条件\nAC1 同日、跨月、31 天均可查，只返回本人区间内记录。\nAC2 缺一项、日期倒置或超过 31 天时提示原因，接口拒绝无效请求。\nAC3 无结果提供清空筛选，清空后恢复默认列表。\n\n依据\n需求正文及筛选补充说明第 2 段。"
+  },
+  "plan-context.json": {
+    "projectId": "1585299530750930901",
+    "code": "SHOP-12",
+    "title": "兑换记录按日期筛选",
+    "sprintId": "1585299530750930902",
+    "description": "会员按北京时间筛选自己的兑换记录，日期包含首尾，最多 31 天。",
+    "existingTasks": [],
+    "attachments": [],
+    "revision": 6,
+    "status": "DESIGNED",
+    "designVersion": 1,
+    "approvedDesign": "目标与范围\n会员按日期查看自己的兑换记录。保留现有分页，不修改导出。\n\n操作和数据规则\n不传日期维持原查询。填写日期后两项必填，按北京时间自然日计算，包含起止日，跨度最多 31 天。后端从登录态获取会员身份。查询区间从开始日零点到结束日次日零点前。重查时返回第一页。\n\n验收条件\nAC1 同日、跨月、31 天均可查，只返回本人区间内记录。\nAC2 缺一项、日期倒置或超过 31 天时提示原因，接口拒绝无效请求。\nAC3 无结果提供清空筛选，清空后恢复默认列表。\n\n依据\n需求正文及筛选补充说明第 2 段。",
+    "members": [
+      {
+        "id": "1585299530750930911",
+        "name": "林澄",
+        "roles": [
+          "DEV"
+        ]
+      },
+      {
+        "id": "1585299530750930912",
+        "name": "叶宁",
+        "roles": [
+          "DEV"
+        ]
+      },
+      {
+        "id": "1585299530750930913",
+        "name": "贺青",
+        "roles": [
+          "TEST"
+        ]
+      }
+    ],
+    "teams": [],
+    "sprints": [
+      {
+        "id": "1585299530750930902",
+        "name": "第 2 期",
+        "start": "2027-01-04",
+        "end": "2027-01-15"
+      }
+    ],
+    "actions": [
+      "createTasks"
+    ],
+    "taskSetVersion": "ts_example_01"
+  },
+  "plan.json": {
+    "revision": 6,
+    "designVersion": 1,
+    "tasks": [
+      {
+        "ref": "api",
+        "name": "兑换查询增加日期与身份校验",
+        "ownerId": "1585299530750930911",
+        "testerId": "1585299530750930913",
+        "plannedStart": "2027-01-04T09:00:00+08:00",
+        "dueTime": "2027-01-06T18:00:00+08:00",
+        "priority": "MAJOR",
+        "description": "校验日期成对出现，按北京时间处理日期区间，从会话限定会员身份。保留原分页。",
+        "criteria": "AC1 只返回当前会员且首尾日期均包含。AC2 无效区间不得返回记录。",
+        "cases": [
+          {
+            "name": "包含首尾且隔离其他会员",
+            "importance": "CORE",
+            "precondition": "会员甲在 1 月 1 日零点、31 日末及 2 月 1 日零点各有一条记录，乙在 1 月 5 日有记录。",
+            "steps": [
+              "以甲登录",
+              "查询 2027 年 1 月 1 日至 31 日"
+            ],
+            "expected": "仅返回甲在 1 月的两条记录。"
+          },
+          {
+            "name": "拒绝 32 天区间",
+            "importance": "NORMAL",
+            "steps": [
+              "以甲登录",
+              "查询 2027 年 1 月 1 日至 2 月 1 日"
+            ],
+            "expected": "提示最多 31 天，未返回记录。"
+          }
+        ]
+      },
+      {
+        "ref": "ui",
+        "name": "兑换列表提供日期筛选与重置",
+        "ownerId": "1585299530750930912",
+        "testerId": "1585299530750930912",
+        "plannedStart": "2027-01-07T09:00:00+08:00",
+        "dueTime": "2027-01-08T18:00:00+08:00",
+        "description": "接入筛选接口，校验日期，重查从第一页开始。无结果时提供清空操作。",
+        "criteria": "AC2 缺少日期或日期倒置时提示。AC3 空结果可以清空并恢复列表。",
+        "cases": [
+          {
+            "name": "空状态清空筛选",
+            "importance": "CORE",
+            "precondition": "会员有兑换记录，1 月 2 日无兑换。",
+            "steps": [
+              "选择 1 月 2 日当天并查询",
+              "在空状态点击清空筛选"
+            ],
+            "expected": "先显示无记录和清空入口，随后日期清空，恢复默认列表第一页。"
+          },
+          {
+            "name": "日期不完整或倒置",
+            "importance": "NORMAL",
+            "steps": [
+              "仅填开始日期进行查询",
+              "填写早于开始日期的结束日期并重试"
+            ],
+            "expected": "分别提示补齐结束日期、结束不得早于开始，不提交无效查询。"
+          }
+        ]
+      }
+    ],
+    "taskSetVersion": "ts_example_01"
+  },
+  "token-create.json": {
+    "name": "日常项目录入",
+    "expiresAt": "2027-01-10T18:00:00+08:00",
+    "projectIds": [
+      "1585299530750930901"
+    ],
+    "scopes": [
+      "requirements:read",
+      "design:write",
+      "tasks:read",
+      "tasks:create",
+      "progress:write",
+      "files:read",
+      "files:write"
+    ]
+  },
+  "me.json": {
+    "userId": "1585299530750930910",
+    "username": "demo.manager",
+    "displayName": "沈宁",
+    "tokenId": "1585299530750930971",
+    "expiresAt": "2027-01-10T18:00:00+08:00",
+    "scopes": [
+      "requirements:read",
+      "design:write",
+      "tasks:read",
+      "tasks:create",
+      "progress:write",
+      "files:read",
+      "files:write"
+    ],
+    "projects": [
+      {
+        "projectId": "1585299530750930901",
+        "projectCode": "SHOP",
+        "name": "积分商城",
+        "roles": [
+          "PM"
+        ],
+        "capabilities": [
+          "readRequirement",
+          "saveDraftAsOwner",
+          "createTasks",
+          "readTask",
+          "addProgress",
+          "readAttachment",
+          "uploadFile"
+        ]
+      }
+    ]
+  },
+  "me-dev.json": {
+    "userId": "1585299530750930911",
+    "username": "demo.dev",
+    "displayName": "林澄",
+    "tokenId": "1585299530750930972",
+    "expiresAt": "2027-01-10T18:00:00+08:00",
+    "scopes": [
+      "tasks:read",
+      "progress:write"
+    ],
+    "projects": [
+      {
+        "projectId": "1585299530750930901",
+        "projectCode": "SHOP",
+        "name": "积分商城",
+        "roles": [
+          "DEV"
+        ],
+        "capabilities": [
+          "readTask",
+          "addProgressAsParticipant"
+        ]
+      }
+    ]
+  },
+  "task.json": {
+    "projectId": "1585299530750930901",
+    "code": "SHOP-T13",
+    "name": "兑换查询增加日期与身份校验",
+    "revision": 2,
+    "status": "DEV",
+    "description": "校验日期成对出现，按北京时间处理日期区间，从会话限定会员身份。保留原分页。",
+    "criteria": "AC1 只返回当前会员且首尾日期均包含。AC2 无效区间不得返回记录。",
+    "actions": [
+      "addProgress"
+    ],
+    "milestones": [
+      {
+        "id": "1585299530750930919",
+        "name": "接口联调",
+        "done": false
+      }
+    ],
+    "outputs": []
+  },
+  "progress.json": {
+    "revision": 2,
+    "content": "已整理兑换查询的日期边界与错误响应示例，供前端联调。跨月场景待验证。",
+    "outputs": [
+      {
+        "title": "兑换接口联调说明",
+        "url": "https://docs.example.org/shop/redemptions",
+        "kind": "DOC"
+      }
+    ]
+  },
+  "receipts.json": [
+    {
+      "requestId": "88888888-1111-4111-8111-000000000001",
+      "projectId": "1585299530750930901",
+      "code": "SHOP-12",
+      "revision": 4,
+      "result": "DRAFT_SAVED",
+      "status": "DESIGNING"
+    },
+    {
+      "requestId": "88888888-1111-4111-8111-000000000002",
+      "projectId": "1585299530750930901",
+      "code": "SHOP-12",
+      "revision": 7,
+      "result": "TASKS_CREATED",
+      "status": "IN_PROGRESS",
+      "tasks": [
+        {
+          "ref": "api",
+          "id": "201",
+          "code": "SHOP-T13",
+          "caseIds": [
+            "301",
+            "302"
+          ]
+        },
+        {
+          "ref": "ui",
+          "id": "202",
+          "code": "SHOP-T14",
+          "caseIds": [
+            "303",
+            "304"
+          ]
+        }
+      ]
+    },
+    {
+      "requestId": "88888888-1111-4111-8111-000000000003",
+      "projectId": "1585299530750930901",
+      "code": "SHOP-T13",
+      "revision": 3,
+      "result": "PROGRESS_ADDED",
+      "status": "DEV",
+      "progressId": "501",
+      "outputIds": [
+        "601"
+      ]
+    }
+  ],
+  "expired.json": {
+    "requestId": "req_demo_001",
+    "errors": [
+      {
+        "code": "TOKEN_EXPIRED",
+        "path": "",
+        "message": "令牌已过期，请前往个人设置重新生成。"
+      }
+    ]
+  }
+}
+</script>
+<script>
+const $=id=>document.getElementById(id)
+const sample=JSON.parse($('fixtures').textContent)
+const cases={
+ design:['SHOP-12 · 兑换记录按日期筛选','把已有方案录入设计草稿，保留附件。','保存后仍为待设计，评审人和审批流程保持原状。','requirements/SHOP-12?view=design','PUT','requirements/SHOP-12/design/draft',0],
+ plan:['SHOP-12 · 已归档 v1','按分工表创建 2 项任务和 4 条用例。\n林澄负责日期校验，贺青测试。叶宁负责前端筛选并自测。','创建成功即派单，正式编号可用于后续代码提交。','requirements/SHOP-12?view=planning','POST','requirements/SHOP-12/tasks/batch',1],
+ progress:['SHOP-T13 · 兑换查询增加日期与身份校验','登记接口联调说明，附文档链接。跨月场景待验证。','文档进入原有成果汇总，进展归属令牌本人。不会自动提测或标记完成。','tasks/SHOP-T13','POST','tasks/SHOP-T13/progress',2]
+}
+let mode='design',state='missing',until=0,serial=0
+const user=()=>sample[$('role').value+'.json']
+const labelTime=t=>new Date(t).toLocaleString('zh-CN',{hour12:false})
+const log=(s,fail=false)=>{$('log').className=fail?'warning':'good';$('log').textContent=s}
+function account(){
+ if(state==='active'&&Date.now()>=until)state='expired'
+ const info={active:'有效 · 演示 #'+serial+'\n到期 '+labelTime(until),expired:'已过期 · 请重新生成',revoked:'已撤销 · 请重新生成',missing:'未提供 · 请先生成演示令牌'}
+ $('identity').textContent=user().displayName+'　'+info[state]+'\n'+$('range').selectedOptions[0].text
+ $('issue').textContent=state==='missing'?'生成演示令牌':'重新生成'
+ $('expire').disabled=$('revoke').disabled=state!=='active'
+}
+function show(k){
+ mode=k
+ for(const name of Object.keys(cases))$(name).setAttribute('aria-pressed',name===mode)
+ const c=cases[k]
+ $('subject').textContent=c[0];$('work').textContent=c[1];$('effect').textContent=c[2]
+ $('payload').textContent=JSON.stringify(sample[k+'.json'],null,2)
+ $('send').disabled=false
+ log('')
+}
+function verify(){
+ account()
+ if(state!=='active'){
+ const error={expired:'TOKEN_EXPIRED · 令牌已过期，请在个人设置重新生成并安全更新。',revoked:'TOKEN_REVOKED · 原令牌已撤销，请重新生成。',missing:'TOKEN_MISSING · 请先通过工具安全提供个人访问令牌。'}
+ log('GET /me　401\n'+error[state]+'\n未发出业务请求。',true);return false
+ }
+ const who=user()
+ log('GET /me　200　'+who.displayName+'（'+who.username+'）· '+who.projects[0].roles[0]+'\n'+who.scopes.filter(s=>$('range').value==='full'||s.endsWith(':read')).join(' · '))
+ return true
+}
+function reset(){state='missing';account();show(mode)}
+$('duration').onchange=()=>{$('deadline').hidden=$('duration').value!=='custom';reset()}
+$('role').onchange=$('range').onchange=$('deadline').onchange=reset
+$('issue').onclick=()=>{
+ const d=$('duration').value
+ const end=d==='custom'?Date.parse($('deadline').value):Date.now()+Number(d)*3600000
+ if(!(end>Date.now()&&end<=Date.now()+90*86400000)){log('请在未来 90 天内选择截止时刻。',true);return}
+ until=end;serial++;state='active';show(mode);verify()
+}
+$('expire').onclick=()=>{state='expired';verify()}
+$('revoke').onclick=()=>{state='revoked';verify()}
+$('verify').onclick=verify
+for(const k of Object.keys(cases))$(k).onclick=()=>show(k)
+$('send').onclick=()=>{
+ if(!verify())return
+ const c=cases[mode],prefix=$('log').textContent.split('\n')[0]
+ if($('role').value==='me-dev'&&mode!=='progress'){log(prefix+'\n403 · 无需求访问权限，未读取正文或写入。',true);return}
+ if($('range').value==='read'){log(prefix+'\n仅有读取范围，缺少写权限。未发送写入请求。',true);return}
+ const receipt=sample['receipts.json'][c[6]]
+ const note=['设计草稿已保存 · 未提交评审','SHOP-T13、SHOP-T14 已创建 · 共 4 条用例','进展已登记 · 1 项文档成果 · 提交人 '+user().displayName][c[6]]
+ log(prefix+'\nGET '+c[3]+'　200\n'+c[4]+' '+c[5]+'　200\n模拟结果　'+note)
+ $('payload').textContent+='\n\n模拟回执\n'+JSON.stringify(receipt,null,2)
+ $('send').disabled=true
+}
+reset()
+setInterval(account,1000)
+</script>
+</body></html>

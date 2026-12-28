@@ -30,14 +30,14 @@ load()
 useLive(() => !dirty.value && load())
 watch(tab, (v) => router.replace({ query: { ...route.query, tab: v } }))
 const a = computed(() => r.value?.actions || {})
-const STEPS = [
+const STEPS = computed(() => [
   ['DESIGNING', '编写设计'],
   ['REVIEWING', '设计评审'],
   ['DESIGNED', '设计归档'],
   ['IN_PROGRESS', '任务实施'],
   ['DONE', '已完成']
-]
-const step = computed(() => STEPS.findIndex((s) => s[0] === r.value?.status))
+].filter(([state]) => state !== 'REVIEWING' || a.value.reviewEnabled))
+const step = computed(() => STEPS.value.findIndex((s) => s[0] === r.value?.status))
 const latest = computed(() => r.value?.designs?.[0])
 const approved = computed(() => r.value?.designs?.find((d) => d.state === 'APPROVED'))
 
@@ -83,7 +83,7 @@ async function saveDraft() {
   if (await call(() => api.put('/requirements/' + id + '/design', designBody()), '草稿已保存')) dirty.value = false
 }
 async function submitDesign() {
-  if (await call(() => api.post('/requirements/' + id + '/design/submit', designBody()), a.value.selfReview ? '设计已归档，可以拆解任务' : '已提交评审')) {
+  if (await call(() => api.post('/requirements/' + id + '/design/submit', designBody()), !a.value.reviewEnabled || a.value.selfReview ? '设计已归档，可以拆解任务' : '已提交评审')) {
     dirty.value = false
     writing.value = false
     fillEditor()
@@ -96,7 +96,7 @@ const reason = ref('')
 const DLG = {
   approve: ['评审通过并归档', '评审意见', '选填，例如：方案可行，注意导出上限', '通过并归档'],
   reject: ['打回设计', '打回原因', '至少 5 个字，说明需要修改的地方', '打回'],
-  change: ['发起需求变更', '变更原因', '说明为什么要变更；需求将回到「待设计」，由负责人修改设计后重新评审', '发起变更'],
+  change: ['发起需求变更', '变更原因', '说明为什么要变更；需求将回到「待设计」，由负责人修改后重新提交', '发起变更'],
   close: ['关闭需求', '关闭原因', '关闭后未完成的任务会一并取消', '关闭需求']
 }
 function openDlg(k) {
@@ -189,10 +189,10 @@ const STATE_NAME = { ...Object.fromEntries(Object.entries(REQ_STATUS).map(([k, v
       <dl class="facts">
         <div><dt>状态</dt><dd><el-tag :type="REQ_STATUS[r.status]?.tag">{{ REQ_STATUS[r.status]?.name }}</el-tag></dd></div>
         <div><dt>负责人</dt><dd>{{ r.owner_name }}</dd></div>
-        <div><dt>评审人</dt><dd>{{ r.reviewer_name }}<span v-if="r.owner_id === r.reviewer_id" class="muted">（自评审）</span></dd></div>
+        <div v-if="a.reviewEnabled"><dt>评审人</dt><dd>{{ r.reviewer_name }}<span v-if="r.owner_id === r.reviewer_id" class="muted">（自评审）</span></dd></div>
         <div><dt>迭代</dt><dd>{{ r.sprint_name }}</dd></div>
-        <div><dt>设计截止</dt><dd :class="{ late: r.design_overdue }">{{ full(r.design_due) }}</dd></div>
-        <div><dt>需求截止</dt><dd>{{ full(r.due_time) }}</dd></div>
+        <div v-if="a.reviewEnabled"><dt>设计截止</dt><dd :class="{ late: r.design_overdue }">{{ full(r.design_due) }}</dd></div>
+        <div v-if="a.reviewEnabled"><dt>需求截止</dt><dd>{{ full(r.due_time) }}</dd></div>
         <div><dt>优先级</dt><dd><span class="dot" :style="{ background: PRIORITY[r.priority]?.color }" />{{ PRIORITY[r.priority]?.name }}</dd></div>
         <div><dt>来源</dt><dd>{{ r.source }}</dd></div>
         <div><dt>设计版本</dt><dd>{{ r.design_version ? '第 ' + r.design_version + ' 版' : '尚未归档' }}{{ r.design_public ? ' · 对执行人员公开' : '' }}</dd></div>
@@ -215,7 +215,7 @@ const STATE_NAME = { ...Object.fromEntries(Object.entries(REQ_STATUS).map(([k, v
           <el-form label-position="top" @submit.prevent>
             <el-form-item label="设计说明" required>
               <Tinymce v-model="editor.content" :height="420" />
-              <div class="hint">写清业务规则、界面与交互、接口与数据、边界情况。评审通过后作为任务拆解和测试的依据。</div>
+              <div class="hint">写清业务规则、界面与交互、接口与数据、边界情况。设计归档后作为任务拆解和测试的依据。</div>
             </el-form-item>
             <el-form-item label="设计附件"><Attach v-model="editor.files" /></el-form-item>
             <el-form-item :label="'本次修改说明'" :required="nextVersion > 1">
@@ -225,7 +225,7 @@ const STATE_NAME = { ...Object.fromEntries(Object.entries(REQ_STATUS).map(([k, v
           <div class="bar">
             <el-button @click="writing = false">收起</el-button>
             <el-button :loading="busy" @click="saveDraft">保存草稿</el-button>
-            <el-button type="primary" :loading="busy" @click="submitDesign">{{ a.selfReview ? '提交并归档（自评审）' : '提交评审' }}</el-button>
+            <el-button type="primary" :loading="busy" @click="submitDesign">{{ !a.reviewEnabled ? '提交并归档' : a.selfReview ? '提交并归档（自评审）' : '提交评审' }}</el-button>
           </div>
         </div>
         <el-alert v-else-if="a.writeDesign" type="info" :closable="false" show-icon style="margin-bottom: 14px">

@@ -3,7 +3,10 @@ import { ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api, changed } from './core'
-const path = '/projects/' + useRoute().params.projectId + '/github/repositories'
+const root = '/projects/' + useRoute().params.projectId + '/github'
+const path = root + '/repositories'
+const refsPath = root + '/repository-references'
+const pending = ref([])
 const visible = ref(false),
   repositories = ref([]),
   name = ref(''),
@@ -49,21 +52,42 @@ async function updateFeed(mode) {
     busy.value = false
   }
 }
+async function refresh() {
+  const [active, references] = await Promise.all([api.get(path), api.get(refsPath)])
+  repositories.value = active
+  pending.value = references
+}
+async function register(remove) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    if (remove) await api.del(refsPath, { repository: remove })
+    else {
+      await api.post(refsPath, { repository: name.value.trim() })
+      name.value = ''
+    }
+    changed()
+    await refresh()
+    ElMessage.success(remove ? '已移除地址' : '已登记地址，授权前不会采集提交')
+  } finally {
+    busy.value = false
+  }
+}
 async function open() {
-  repositories.value = await api.get(path)
+  await refresh()
   visible.value = true
 }
-async function save(id, retry = false) {
+async function save(id, retry = false, reference = null) {
   if (busy.value) return
   busy.value = true
   try {
     if (!id) {
-      await api.post(path, { repository: name.value.trim() })
+      await api.post(path, { repository: reference || name.value.trim() })
       name.value = ''
     } else if (retry) await api.post(path + '/' + id + '/retry')
     else await api.del(path + '/' + id)
     changed()
-    repositories.value = await api.get(path)
+    await refresh()
     ElMessage.success(
       retry ? '已安排重试失败的提交' : id ? '已解除关联，成果链接仍保留' : '已关联，正在后台补全已有提交'
     )
@@ -84,11 +108,21 @@ async function save(id, retry = false) {
     <div class="repo">
       <el-input
         v-model="name"
-        placeholder="owner/repo 或 GitHub 仓库主页地址"
+        placeholder="owner/repo 或 GitHub HTTPS 克隆地址"
         maxlength="180"
         clearable
         @keyup.enter="name.trim() && save()" />
       <el-button type="primary" :disabled="!name.trim()" :loading="busy" @click="save()">关联</el-button>
+      <el-button :disabled="!name.trim() || busy" @click="register()">仅登记地址</el-button>
+    </div>
+    <p>私有仓库可先登记地址，仅项目管理人员可见。为服务器上的 GitHub App 授予该仓库只读权限后，点击验证关联。</p>
+    <div v-for="repo in pending" :key="repo" class="repo entry">
+      <div class="name">
+        <strong>{{ repo }}</strong><br />
+        <small>待授权 · 仅登记地址，未读取提交</small>
+      </div>
+      <el-button type="primary" :loading="busy" @click="save(null, false, repo)">验证关联</el-button>
+      <el-button link type="danger" :disabled="busy" @click="register(repo)">移除地址</el-button>
     </div>
     <div v-for="repo in repositories" :key="repo.id" class="repo entry">
       <div class="name">

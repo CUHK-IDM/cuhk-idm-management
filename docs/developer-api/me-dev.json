@@ -1,0 +1,25 @@
+{
+  "userId": "1585299530750930911",
+  "username": "demo.dev",
+  "displayName": "林澄",
+  "tokenId": "1585299530750930972",
+  "expiresAt": "2027-01-10T18:00:00+08:00",
+  "scopes": [
+    "tasks:read",
+    "progress:write"
+  ],
+  "projects": [
+    {
+      "projectId": "1585299530750930901",
+      "projectCode": "SHOP",
+      "name": "积分商城",
+      "roles": [
+        "DEV"
+      ],
+      "capabilities": [
+        "readTask",
+        "addProgressAsParticipant"
+      ]
+    }
+  ]
+}

@@ -1,5 +1,18 @@
 # API 接口文档
 
+## 个人令牌与开发者接口
+
+对外接口使用独立前缀 `/api/developer/v1`。调用前先到头像 → 个人设置 → 开发者令牌，创建当前项目的个人访问令牌。项目内帮助和可复制模板按权限展示。网页登录接口继续使用会话和 CSRF 校验。
+
+[开发者手册](developer-api/开发者手册.md) · [OpenAPI 3.1](developer-api/openapi.json) · [工具提示词](developer-api/提示词.md) · [录入示例](developer-api/README.md)
+
+[完整 HTTP 请求、脚本及线上代理配置](developer-api/联调与上线.md)
+
+## 项目选项与代码仓库
+
+- 新项目只接受 SPRINT。PUT /projects/{p}/design-review 由项目经理或管理员提交 `{"enabled":true,"revision":0}`，revision 取 /projects/{p}/me 的 settings.permission_revision。默认关闭，省略评审人和需求、设计截止时间，负责人在网页提交设计后直接归档。已送审的记录走完原评审，开发者接口只保存草稿。
+- 项目管理人员可 GET /projects/{p}/github/repository-references，POST 同一路径登记 `{"repository":"https://github.com/owner/repo.git"}` 或 DELETE 同一路径加 ?repository=owner%2Frepo 移除。待授权地址只供管理人员查询，不启动采集。原 POST /projects/{p}/github/repositories 通过 GitHub 授权校验后自动移除相同待授权地址。
+
 ## 删除前检查
 
 - `GET /api/projects/{p}/teams/{id}/deletion-blockers` 按小组维护权限校验，列出该项目小组内尚未进入 DONE 阶段的工作。

@@ -29,6 +29,7 @@ bash scripts/start-local.sh
 |---|---|
 | 组建团队、分工、启动第一次迭代 | [20 人团队执行手册](docs/团队执行手册.md) · [管理员手册](docs/管理员手册.md) |
 | 拆分需求、开发、测试、验收与交付 | [成员使用手册](docs/成员使用手册.md) · [工作模板](docs/工作模板.md) |
+| 用个人令牌读取项目资料、录入设计、任务及进展 | [方案与离线演练](docs/developer-api/README.md) · [开发者手册](docs/developer-api/开发者手册.md) |
 | 核对功能边界和实现 | [产品需求说明](docs/产品需求说明.md) · [数据库设计](docs/数据库设计.md) · [API 接口文档](docs/API接口文档.md) |
 | 改造、验证与恢复 | [V2 修改执行手册](docs/V2修改执行手册.md) · [AI 执行手册](docs/AI执行手册.md) · [AGENTS](AGENTS.md) · [验收报告](docs/验收报告.md) |
 | 安装、备份、恢复、迁移到 Linux | [本地运行手册](docs/本地运行手册.md) · [服务器部署手册](docs/服务器部署手册.md) |

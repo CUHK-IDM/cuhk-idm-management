@@ -1,0 +1,35 @@
+{
+  "userId": "1585299530750930910",
+  "username": "demo.manager",
+  "displayName": "沈宁",
+  "tokenId": "1585299530750930971",
+  "expiresAt": "2027-01-10T18:00:00+08:00",
+  "scopes": [
+    "requirements:read",
+    "design:write",
+    "tasks:read",
+    "tasks:create",
+    "progress:write",
+    "files:read",
+    "files:write"
+  ],
+  "projects": [
+    {
+      "projectId": "1585299530750930901",
+      "projectCode": "SHOP",
+      "name": "积分商城",
+      "roles": [
+        "PM"
+      ],
+      "capabilities": [
+        "readRequirement",
+        "saveDraftAsOwner",
+        "createTasks",
+        "readTask",
+        "addProgress",
+        "readAttachment",
+        "uploadFile"
+      ]
+    }
+  ]
+}

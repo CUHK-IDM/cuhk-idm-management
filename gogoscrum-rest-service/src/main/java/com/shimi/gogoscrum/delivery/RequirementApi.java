@@ -37,7 +37,7 @@ r.created_by_user_id,cu.nickname creator_name,r.created_time,r.completed_time,r.
 (SELECT COUNT(*) FROM issue t WHERE t.requirement_id=r.id AND t.type<>'REQUIREMENT' AND t.sub_status='ARCHIVED') task_done,
 (SELECT COUNT(*) FROM issue t JOIN issue_group g ON g.id=t.issue_group_id WHERE t.requirement_id=r.id AND t.type<>'REQUIREMENT'
   AND g.stage IN ('TODO','DEV') AND t.due_time<NOW()) task_overdue,
-(r.requirement_status IN ('DESIGNING','REVIEWING') AND r.design_due<NOW()) design_overdue
+((p.design_review_enabled OR r.requirement_status='REVIEWING') AND r.requirement_status IN ('DESIGNING','REVIEWING') AND r.design_due<NOW()) design_overdue
 FROM issue r JOIN project p ON p.id=r.project_id JOIN sprint s ON s.id=r.sprint_id
 LEFT JOIN user ou ON ou.id=r.owner_id LEFT JOIN user ru ON ru.id=r.review_user_id LEFT JOIN user cu ON cu.id=r.created_by_user_id
 """;
@@ -84,20 +84,25 @@ LEFT JOIN user ou ON ou.id=r.owner_id LEFT JOIN user ru ON ru.id=r.review_user_i
   static final Set<String> PRIORITIES = Set.of("CRITICAL", "MAJOR", "NORMAL", "LOW");
   static final Set<String> SOURCES = Set.of("客户沟通", "项目需要", "产品迭代", "其他");
 
-  void validate(long p, Input in, Access.Who w) {
+  private boolean reviewEnabled(long p) {
+    return d.any("SELECT 1 FROM project WHERE id=? AND design_review_enabled=1", p);
+  }
+
+  void validate(long p, Input in, Access.Who w, boolean review) {
     text(in.name(), 500, "需求名称", true);
     require(
         in.sprintId() != null
             && d.any("SELECT 1 FROM sprint WHERE id=? AND project_id=? AND backlog=0", in.sprintId(), p),
         "请选择所属迭代。还没有迭代时，请先到「迭代计划」新建");
     for (var pair : List.of(List.of("需求负责人", in.ownerId() == null ? 0L : in.ownerId()), List.of("评审人", in.reviewerId() == null ? 0L : in.reviewerId()))) {
+      if (!review && pair.get(0).equals("评审人")) continue;
       Long u = (Long) pair.get(1);
       require(u != 0L && f.formalMember(p, u), "请选择" + pair.get(0));
       if (w.restricted())
         require(f.hasRole(p, u, "PM") || f.hasRole(p, u, "PRODUCT"), pair.get(0) + "须为项目经理或产品经理");
     }
-    require(in.designDue() != null, "请选择设计截止日期");
-    require(in.dueTime() == null || !in.dueTime().before(in.designDue()), "需求截止不能早于设计截止");
+    if (review) require(in.designDue() != null, "请选择设计截止日期");
+    if (review) require(in.dueTime() == null || !in.dueTime().before(in.designDue()), "需求截止不能早于设计截止");
     require(in.priority() == null || PRIORITIES.contains(in.priority()), "请选择优先级");
     require(in.source() == null || SOURCES.contains(in.source()), "请选择需求来源");
     text(in.description(), 60000, "需求描述", false);
@@ -107,7 +112,8 @@ LEFT JOIN user ou ON ou.id=r.owner_id LEFT JOIN user ru ON ru.id=r.review_user_i
   public Map<String, Object> create(@PathVariable long p, @RequestBody Input in) {
     var w = a.formal(p);
     allow(a.createsRequirement(w));
-    validate(p, in, w);
+    boolean review = reviewEnabled(p);
+    validate(p, in, w, review);
     var files = f.files(p, in.fileIds());
     long id = SnowflakeIdGenerator.nextId(), u = d.uid();
     long seq = num(d.one("SELECT last_issue_seq FROM project WHERE id=? FOR UPDATE", p).get("last_issue_seq")) + 1;
@@ -125,19 +131,19 @@ VALUES(?,?,?,'REQUIREMENT',?,?,?,?,?,?,?,?,?,?,?,'DESIGNING',?,?)
         in.sprintId(),
         group,
         in.ownerId(),
-        in.reviewerId(),
+        review ? in.reviewerId() : null,
         in.priority() == null ? "NORMAL" : in.priority(),
         in.source() == null ? "项目需要" : in.source(),
         in.description(),
-        in.designDue(),
-        in.dueTime(),
+        review ? in.designDue() : null,
+        review ? in.dueTime() : null,
         Boolean.TRUE.equals(in.designPublic()),
         u,
         u);
     d.db.update("UPDATE project SET last_issue_seq=? WHERE id=?", seq, p);
     for (Long file : files) d.db.update("INSERT IGNORE INTO issue_file(issue_id,file_id) VALUES(?,?)", id, file);
     f.history(id, null, "DESIGNING", "创建需求");
-    n.emit("N01", p, "REQUIREMENT", id, "请编写需求设计：" + in.name().trim(), "设计截止 " + in.designDue(), List.of(in.ownerId()));
+    n.emit("N01", p, "REQUIREMENT", id, "请编写需求设计：" + in.name().trim(), review ? "设计截止 " + in.designDue() : null, List.of(in.ownerId()));
     d.signal(p, "REQUIREMENT", id);
     return detail(id);
   }
@@ -202,6 +208,7 @@ LEFT JOIN user u ON u.id=t.owner_id WHERE t.requirement_id=? AND t.type<>'REQUIR
     var m = new LinkedHashMap<String, Object>();
     m.put("edit", edit && !"CLOSED".equals(s));
     m.put("writeDesign", write && "DESIGNING".equals(s));
+    m.put("reviewEnabled", "REVIEWING".equals(s) || reviewEnabled(w.project()));
     m.put("selfReview", is(r.get("owner_id"), w.user()) && is(r.get("review_user_id"), w.user()));
     m.put("review", review && "REVIEWING".equals(s));
     m.put("change", edit && Set.of("DESIGNED", "IN_PROGRESS", "DONE").contains(s));
@@ -223,7 +230,8 @@ LEFT JOIN user u ON u.id=t.owner_id WHERE t.requirement_id=? AND t.type<>'REQUIR
     allow(a.editsRequirement(w, r));
     require(!"CLOSED".equals(r.get("requirement_status")), "需求已关闭");
     TaskFlow.revision(r, in.revision());
-    validate(p, in, w);
+    boolean review = reviewEnabled(p) || "REVIEWING".equals(r.get("requirement_status"));
+    validate(p, in, w, review);
     d.db.update(
         """
 UPDATE issue SET name=?,sprint_id=?,owner_id=?,review_user_id=?,design_due=?,due_time=?,priority=?,source=?,description=?,design_public=?,
@@ -232,9 +240,9 @@ revision=revision+1,updated_time=NOW(),updated_by_user_id=? WHERE id=?
         in.name().trim(),
         in.sprintId(),
         in.ownerId(),
-        in.reviewerId(),
-        in.designDue(),
-        in.dueTime(),
+        review ? in.reviewerId() : r.get("review_user_id"),
+        review ? in.designDue() : r.get("design_due"),
+        review ? in.dueTime() : r.get("due_time"),
         in.priority() == null ? "NORMAL" : in.priority(),
         in.source() == null ? "项目需要" : in.source(),
         in.description(),
@@ -322,11 +330,16 @@ revision=revision+1,updated_time=NOW(),updated_by_user_id=? WHERE id=?
     require(version == 1 || !((String) x.get("note")).isBlank(), "从第 2 版起请填写本次修改说明");
     long designId = num(x.get("id"));
     d.db.update("UPDATE requirement_design SET state='SUBMITTED',submitted_at=NOW() WHERE id=?", designId);
-    boolean self = is(r.get("review_user_id"), d.uid());
-    if (self) {
+    boolean review = reviewEnabled(p);
+    if (!review) {
+      approveDesign(r, designId, version, null);
+      f.history(id, "DESIGNING", "" + d.one("SELECT requirement_status FROM issue WHERE id=?", id).get("requirement_status"),
+          "提交第 " + version + " 版设计并直接归档（未开启评审）");
+    } else if (is(r.get("review_user_id"), d.uid())) {
       approveDesign(r, designId, version, "自评审通过");
       f.history(id, "DESIGNING", "" + d.one("SELECT requirement_status FROM issue WHERE id=?", id).get("requirement_status"), "提交第 " + version + " 版设计并自评审通过");
     } else {
+      require(r.get("review_user_id") != null && r.get("design_due") != null, "项目已开启评审，请先编辑需求并补充评审人和设计截止日期");
       d.db.update("UPDATE issue SET requirement_status='REVIEWING',revision=revision+1,updated_time=NOW() WHERE id=?", id);
       f.history(id, "DESIGNING", "REVIEWING", "提交第 " + version + " 版设计");
       n.emit("N02", p, "REQUIREMENT", id, "需求设计待评审：" + r.get("name"), "第 " + version + " 版", List.of(r.get("review_user_id")));
@@ -338,7 +351,8 @@ revision=revision+1,updated_time=NOW(),updated_by_user_id=? WHERE id=?
   void approveDesign(Map<String, Object> r, long designId, int version, String note) {
     long id = num(r.get("id")), p = f.project(r);
     int previous = ((Number) r.get("design_version")).intValue();
-    d.db.update("UPDATE requirement_design SET state='APPROVED',reviewer_id=?,reviewed_at=NOW(),review_note=? WHERE id=?", d.uid(), note, designId);
+    d.db.update("UPDATE requirement_design SET state='APPROVED',reviewer_id=?,reviewed_at=IF(? IS NULL,NULL,NOW()),review_note=? WHERE id=?",
+        note == null ? null : d.uid(), note, note, designId);
     d.db.update("UPDATE issue SET design_version=?,requirement_status='DESIGNED',revision=revision+1,updated_time=NOW() WHERE id=?", version, id);
     f.refreshRequirement(id);
     var notify = new ArrayList<Object>(n.pms(p));

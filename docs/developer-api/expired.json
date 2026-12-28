@@ -1,0 +1,10 @@
+{
+  "requestId": "req_demo_001",
+  "errors": [
+    {
+      "code": "TOKEN_EXPIRED",
+      "path": "",
+      "message": "令牌已过期，请前往个人设置重新生成。"
+    }
+  ]
+}
