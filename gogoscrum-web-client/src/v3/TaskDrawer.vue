@@ -17,6 +17,7 @@ import Attach from './Attach.vue'
 import PersonSelect from './PersonSelect.vue'
 import DesignView from './DesignView.vue'
 import {aiText} from './resources'
+import {missgelProduction} from './projectPrompts'
 import { api, useMe, STATUS, STEPS, stepIndex, PRIORITY, flags, day, full, changed, useLive, codeLabel } from './core'
 const route = useRoute()
 const router = useRouter()
@@ -30,7 +31,7 @@ async function copyAI(){
  const published=await api.get('/projects/'+pid+'/resources/prod')
  if (t.value?.id!==task.id || !resourceIdentity.value.menus.includes('resources')) return
  const description=(task.description||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()
- const text=aiText(published.data||{},codeLabel(task.code,'TASK'),task.name,description)
+ const text=aiText(published.data||{},codeLabel(task.code,'TASK'),task.name,description,missgelProduction(pid))
  try{await navigator.clipboard.writeText(text);ElMessage.success('已复制当前任务的 AI 提示词')}
  catch{promptFallback.value=text}
 }

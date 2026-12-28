@@ -10,7 +10,13 @@ const route = useRoute(),
   selected = ref(''),
   manual = ref(false)
 const repositories = ref([]), repo = ref(''), projectCode = ref(''), scenario = ref('local'), number = ref('')
-const projectText = computed(() => projectPrompts(repo.value, projectCode.value, route.params.projectId)[scenario.value])
+const templates = computed(() => projectPrompts(repo.value, projectCode.value, route.params.projectId))
+const projectText = computed(() => templates.value[scenario.value])
+const labels = { local: '本地启动', test: '测试部署', production: '正式上线' }
+watch(() => templates.value.production, (allowed) => {
+  if (!allowed && scenario.value === 'production') scenario.value = 'local'
+})
+watch([repo, scenario], () => { fallback.value = ''; manual.value = false })
 const fallback = ref('')
 const target = computed(() => selected.value === 'progress' ? '任务编号' : '需求编号')
 const objectCode = computed(() => number.value.trim().toUpperCase())
@@ -59,10 +65,10 @@ onBeforeUnmount(() => request++)
 async function copyProject() {
   const before = projectText.value
   await load()
-  if (!projectCode.value || before !== projectText.value) return ElMessage.warning('项目或仓库已变化，请重新选择')
+  if (!projectCode.value || !before || before !== projectText.value) return ElMessage.warning('项目或仓库已变化，请重新选择')
   try {
     await navigator.clipboard.writeText(before)
-    ElMessage.success('已复制' + (scenario.value === 'local' ? '本地启动' : '提交与在线测试') + '提示词')
+    ElMessage.success('已复制' + labels[scenario.value] + '提示词')
   } catch {
     fallback.value = before
     manual.value = true
@@ -85,17 +91,20 @@ async function copy() {
   <section v-if="projectCode" class="code-prompts dev-prompts-box">
     <div class="line">
       <h3>Codex 项目提示词</h3>
-      <el-button type="primary" @click="copyProject">复制{{ scenario === 'local' ? '启动' : '测试部署' }}提示词</el-button>
+      <el-button type="primary" @click="copyProject">复制{{ labels[scenario] }}提示词</el-button>
     </div>
     <el-radio-group v-model="scenario" aria-label="代码操作">
       <el-radio-button value="local">本地配置与启动</el-radio-button>
+      <el-radio-button v-if="templates.production" value="production">提交与正式上线</el-radio-button>
       <el-radio-button value="test">提交与在线测试</el-radio-button>
     </el-radio-group>
     <el-select v-if="repositories.length > 1" v-model="repo" aria-label="选择代码仓库">
       <el-option v-for="name in repositories" :key="name" :value="name" />
     </el-select>
     <p v-else>{{ repo || '以本地工作区的 Git 远程地址为准' }}</p>
-    <small>{{ scenario === 'local' ? '在 Codex 打开工作区后粘贴，使用本机 Git 权限。' : '仅面向独立测试环境。需先配置测试工作流、访问权限和测试域名。' }}</small>
+    <small v-if="scenario === 'production'">合并 main 将自动更新 dashboard.missgel.net。仅在确认发布范围后使用。无需管理员审批。</small>
+    <small v-else-if="scenario === 'local'">在 Codex 打开工作区后粘贴，使用本机 Git 权限。</small>
+    <small v-else>仅部署到独立测试环境，保留当前正式版本。</small>
     <p v-if="scenario === 'local' && projectCode === 'MGL' && me.can.formal" class="hint">
       优先复用本机配置。已登录时可从知识库
       <a :href="'/api/projects/' + route.params.projectId + '/knowledge/startup/bailian'" download="MissGEL.env">下载百炼配置</a>，无需令牌。

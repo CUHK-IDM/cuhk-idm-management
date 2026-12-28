@@ -1,5 +1,24 @@
 import { expect, it } from "vitest";
 import { projectPrompts } from "../../gogoscrum-web-client/src/v3/projectPrompts.js";
+import { aiText } from "../../gogoscrum-web-client/src/v3/resources.js";
+
+it("only offers production for the live MissGel project, even when the private repo name is hidden", () => {
+  const id = "1586747835737526272";
+  for (const repo of ["", "CUHK-IDM/missgel-workspace"]) {
+    const { production, test } = projectPrompts(repo, "MGL", id);
+    for (const v of ["--match-head-commit", "MissGel production", "无需管理员", "X-MissGel-Revision", "https://dashboard.missgel.net/", "401"]) {
+      expect(production).toContain(v);
+    }
+    expect(production).not.toMatch(/startup:read|MissGEL\.env|--admin/);
+    expect(test).toContain("只允许测试环境");
+  }
+  expect(projectPrompts("", "MGL", "1586747835737526273").production).toBe("");
+  expect(projectPrompts("org/another", "MGL", id).production).toBe("");
+  expect(projectPrompts("", "OTHER", id).production).toBe("");
+  expect(aiText({}, "MGL-T3", "测试", "", true)).toContain("MissGel production");
+  expect(aiText({}, "MGL-T3", "测试", "", true)).not.toContain("逐次亲自审批");
+  expect(aiText({}, "OMS-T3")).toContain("逐次亲自审批");
+});
 
 it("MissGel local setup distinguishes browser downloads, scoped CLI and offline reuse", () => {
   const id = "1234567890123456789";
