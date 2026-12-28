@@ -109,6 +109,7 @@ async function copy() {
       优先复用本机配置。已登录时可从知识库
       <a :href="'/api/projects/' + route.params.projectId + '/knowledge/startup/bailian'" download="MissGEL.env">下载百炼配置</a>，无需令牌。
       纯命令行首次导入可在个人设置生成「读取 MissGel 百炼启动配置」令牌。请勿将配置或令牌粘贴到对话。
+      正式站从知识库「05 部署运维」同步 MissGEL.env。请项目经理或管理员在文件旁选择「替换配置」。本机已有配置仍会保留。
     </p>
     <details :key="scenario"><summary>查看完整提示词</summary><pre>{{ projectText }}</pre></details>
   </section>

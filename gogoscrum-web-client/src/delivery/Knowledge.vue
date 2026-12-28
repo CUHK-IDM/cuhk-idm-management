@@ -6,7 +6,7 @@ import { fileApi } from '@/api/file'
 import { docApi } from '@/api/doc'
 import uploader from '@/utils/uploader'
 import { useMe } from '@/v3/core'
-import { get, put, projectPath, fmt } from './shared'
+import { get, post, put, projectPath, fmt } from './shared'
 import DriveLinks from './DriveLinks.vue'
 import Layout from './Layout.vue'
 const me = useMe(),
@@ -17,6 +17,48 @@ const me = useMe(),
 const writable = computed(() => me.value.can.formal || me.value.admin)
 const links = ref()
 const isLinks = computed(() => route.query.tab === 'links')
+const manager = ref(false), configState = ref(''), replaceInput = ref(), selectedConfig = ref()
+const endpoint = root + '/startup/bailian'
+const labels = {
+  synced: '已同步到正式站配置文件',
+  pending: '等待同步，系统每分钟重试',
+  invalid: '请核对文件来源、格式和重名情况，正式站保留上次配置',
+  disabled: '此环境未启用正式站同步',
+  unknown: '暂时无法核对同步状态'
+}
+function isOps(id) {
+  return folders.value.some(f => f.id === id && !f.parent_id && f.name === '05 部署运维')
+}
+function isConfig(row) {
+  return manager.value && row.name === 'MissGEL.env' && row.full_path && isOps(row.parent_id)
+}
+async function checkSync() {
+  try {
+    configState.value = (await get(endpoint + '/state')).data.state
+  } catch {
+    configState.value = 'unknown'
+  }
+}
+async function replaceConfig(event) {
+  const file = event.target.files[0], row = selectedConfig.value
+  event.target.value = ''
+  if (!file || !row || busy.value) return
+  if (!file.size || file.size > 8192) return ElMessage.warning('请选择 8 KiB 以内的非空配置文件')
+  if (!(await ElMessageBox.confirm('将替换知识库中的 MissGEL.env，并同步至正式站。请确认工作空间、应用及密钥已核对。', '替换百炼配置',
+    { confirmButtonText: '替换并同步', cancelButtonText: '取消', type: 'warning' }).then(() => true).catch(() => false))) return
+  const form = new FormData()
+  form.append('id', row.id)
+  form.append('previous', row.full_path)
+  form.append('file', file)
+  busy.value = true
+  try {
+    await post(endpoint + '/replace', form)
+    ElMessage.success('百炼配置已替换，请查看同步状态')
+  } finally {
+    busy.value = false
+    await load()
+  }
+}
 function switchTab(tab) {
   if ((tab === 'links') === isLinks.value) return
   router.push({ name: 'Knowledge', query: { ...route.query, tab: tab === 'links' ? 'links' : undefined } })
@@ -86,6 +128,9 @@ async function load(reset = false) {
   if (serial !== token) return
   folders.value = data.folders
   rows.value = data.items
+  manager.value = !!data.manageBailian
+  if (rows.value.some(isConfig)) await checkSync()
+  if (serial !== token) return
   total.value = Number(data.total)
   if (!isLinks.value && route.query.category) {
     const f = data.folders.find((i) => i.name.startsWith(route.query.category + ' '))
@@ -158,6 +203,10 @@ async function save() {
 async function send(e) {
   const files = Array.from(e.target.files)
   e.target.value = ''
+  if (manager.value && isOps(folder) && files.some(f => f.name === 'MissGEL.env')) {
+    const { data } = await get(root, { params: { keyword: 'MissGEL.env', size: 100 } })
+    if (data.items.some(isConfig)) return ElMessage.warning('配置已存在，请点击 MissGEL.env 旁的「替换配置」')
+  }
   busy.value = true
   try {
     for (const f of files) {
@@ -235,6 +284,7 @@ async function remove(i) {
       :writable="writable"
       @changed="load(true)" />
     <template v-else>
+      <input v-if="manager" ref="replaceInput" type="file" hidden @change="replaceConfig" />
       <div class="delivery-tools">
         <el-button v-if="folder && !keyword" icon="Back" @click="up">返回上一级</el-button>
         <el-link v-if="!keyword" @click="goRoot">全部资料</el-link>
@@ -266,6 +316,10 @@ async function remove(i) {
                         : 'Files'
                 " /></el-icon
             >{{ row.name }}
+            <div v-if="isConfig(row)" class="delivery-muted" @click.stop>
+              {{ labels[configState] || '正在核对同步状态' }}
+              <el-button link type="primary" :disabled="busy" @click="checkSync">刷新</el-button>
+            </div>
             <div v-if="keyword" class="delivery-muted">
               {{ row.kind === 'LINK' ? '网盘链接' : path(row.parent_id) }}
             </div></template
@@ -277,13 +331,15 @@ async function remove(i) {
         <el-table-column label="更新人" prop="nickname" width="104" /><el-table-column label="更新时间" width="170"
           ><template #default="{ row }">{{ fmt(row.updated_time) }}</template></el-table-column
         >
-        <el-table-column label="操作" width="187"
+        <el-table-column label="操作" :width="rows.some(isConfig) ? 260 : 187"
           ><template #default="{ row }"
             ><div v-if="row.kind === 'LINK'" @click.stop>
               <el-button link type="primary" @click="copyShare(row)">复制链接</el-button>
               <span v-if="row.access_code" class="delivery-muted">提取码 {{ row.access_code }}</span>
             </div>
             <div v-else @click.stop>
+              <el-button v-if="isConfig(row)" link type="primary" :disabled="busy"
+                @click="selectedConfig = row; replaceInput.click()">替换配置</el-button>
               <el-button v-if="row.canEdit" link type="primary" @click="change = { ...row }">重命名 / 移动</el-button
               ><el-button v-if="!['DOC', 'FOLDER'].includes(row.kind)" link @click="open(row, true)">下载</el-button
               ><el-button v-if="row.canEdit" type="danger" link @click="remove(row)">删除</el-button>
