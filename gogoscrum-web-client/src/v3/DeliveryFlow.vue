@@ -4,16 +4,17 @@ import { ElMessage } from 'element-plus'
 import DeveloperPrompts from './DeveloperPrompts.vue'
 import { aiText, defaultPrompt } from './resources'
 import { useRoute } from 'vue-router'
-import { missgelProduction } from './projectPrompts'
+import { missgelDevelopment, missgelProduction } from './projectPrompts'
 const route = useRoute()
 const automatic = computed(() => missgelProduction(route.params.projectId))
+const templateBody = computed(() => automatic.value ? missgelDevelopment : defaultPrompt)
 const flow = computed(() => [
   [
     '开发与提交',
     [
       ['领取任务', '核对任务号、通过条件'],
       ['本地验证', '隔离测试，检查改动'],
-      ['推送 develop', '首行写唯一任务编号'],
+      automatic.value ? ['推送分支', '有关联任务时附编号'] : ['推送 develop', '首行写唯一任务编号'],
       ['自动构建', 'CI 回归、打包与回退测试']
     ]
   ],
@@ -56,11 +57,11 @@ const emit = defineEmits(['update'])
 const editing = ref(false),
   body = ref('')
 function open() {
-  body.value = props.data.promptBody || defaultPrompt
+  body.value = props.data.promptBody || templateBody.value
   editing.value = true
 }
 function apply() {
-  emit('update', body.value.trim() === defaultPrompt ? '' : body.value.trim())
+  emit('update', body.value.trim() === templateBody.value ? '' : body.value.trim())
   editing.value = false
 }
 const prompt = computed(() => aiText(props.data, '', '', '', automatic.value)),
@@ -91,7 +92,7 @@ async function copy() {
       </div>
     </div>
     <div v-if="automatic" class="guide">
-      <p>提交首行带真实任务编号，如 <code>[MGL-T12] 调整工作台布局</code>。仅推送 develop 会触发检查，正式站保持原版本。</p>
+      <p>有关联任务时在首行带上编号，如 <code>[MGL-T12] 调整工作台布局</code>。实名名册功能按常规流程发布。正式站登录后从服务器读取姓名。</p>
       <p>有 Write 权限的成员可合并已通过检查的 PR，无需管理员审批。先核对 PR 中的全部改动，再合并到 main。</p>
       <p>在 GitHub Actions 查看 MissGel production 结果，核对 <a href="https://dashboard.missgel.net/" target="_blank" rel="noopener">正式站</a> 登录页与响应头 X-MissGel-Revision。独立测试站只用于静态预览。</p>
     </div>
@@ -126,11 +127,12 @@ async function copy() {
       width="min(780px,96vw)"
       top="6vh"
       :close-on-click-modal="false">
-      <p>编辑当前环境的开发要求。任务信息、技术环境、提交格式和审批边界会自动附加。请勿填写凭据或敏感数据。</p>
+      <p v-if="automatic">编辑 MissGel 开发要求，复制时会附上任务信息、技术环境和发布流程。</p>
+      <p v-else>编辑当前环境的开发要求。任务信息、技术环境、提交格式和审批边界会自动附加。请勿填写凭据或敏感数据。</p>
       <el-input v-model="body" type="textarea" :rows="14" aria-label="项目开发要求" maxlength="4000" show-word-limit />
       <template #footer
         ><div class="line">
-          <el-button link @click="body = defaultPrompt">恢复默认模板</el-button>
+          <el-button link @click="body = templateBody">恢复默认模板</el-button>
           <div class="actions">
             <el-button @click="editing = false">取消</el-button
             ><el-button type="primary" :disabled="!body.trim()" @click="apply">应用到草稿</el-button>

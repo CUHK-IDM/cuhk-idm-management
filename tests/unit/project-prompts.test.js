@@ -10,7 +10,16 @@ it("only offers production for the live MissGel project, even when the private r
       expect(production).toContain(v);
     }
     expect(production).not.toMatch(/startup:read|MissGEL\.env|--admin/);
-    expect(test).toContain("只允许测试环境");
+    const { local } = projectPrompts(repo, "MGL", id);
+    expect(test).toContain("missgel-staging.yml");
+    expect(local).toContain("startup:read");
+    expect(local).toContain("/projects/" + id + "/resources");
+    for (const text of [local, test, production, aiText({}, "", "", "", true), aiText({}, "MGL-T3", "岗位管理", "", true)]) {
+      expect(text).toContain("/api/knowledge/directory");
+      expect(text).not.toMatch(/排除.*个人|缺少任务号|缺编号先|固定提交和发布边界|禁止代审/);
+    }
+    expect(aiText({promptBody: "核对岗位"}, "MGL-T3", "验收", "", true)).toContain("核对岗位");
+    expect(aiText({}, "MGL-T3", "验收", "", true)).toContain("[MGL-T3]");
   }
   expect(projectPrompts("", "MGL", "1586747835737526273").production).toBe("");
   expect(projectPrompts("org/another", "MGL", id).production).toBe("");
