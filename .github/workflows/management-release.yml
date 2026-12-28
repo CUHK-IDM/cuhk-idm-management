@@ -91,6 +91,7 @@ jobs:
           unset DEPLOY_KEY KNOWN_HOSTS
           receiver() {
             ssh -T -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+              -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
               -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" \
               management-deploy@management.cuhkidm.com receive
           }

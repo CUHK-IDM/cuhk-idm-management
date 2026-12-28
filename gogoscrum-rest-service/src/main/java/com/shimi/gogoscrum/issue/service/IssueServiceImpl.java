@@ -542,25 +542,8 @@ public class IssueServiceImpl extends BaseServiceImpl<Issue, IssueFilter> implem
 
     @Override
     public List<IssueCountDto> countIssueByStatus(Long sprintId) {
-        Sprint sprint = sprintService.get(sprintId);
-        List<IssueGroup> issueGroups = sprint.getProject().getIssueGroups();
-        List<IssueCountDto> issueCountDtos = this.repository.countIssueByStatus(sprintId);
-
-        // Fill in zero for those empty groups
-        issueGroups.forEach(issueGroup -> {
-            boolean noneMatch = issueCountDtos.stream().noneMatch(dto -> {
-                if (dto.getStoryPoints() == null) {
-                    dto.setStoryPoints(0D);
-                }
-                return dto.getIssueGroupId().equals(issueGroup.getId());
-            });
-
-            if (noneMatch) {
-                issueCountDtos.add(new IssueCountDto(issueGroup.getId(), 0L, 0D));
-            }
-        });
-
-        return issueCountDtos;
+        sprintService.get(sprintId); // User requests still require project membership.
+        return repository.countIssueByStatus(sprintId);
     }
 
     @Override

@@ -1,0 +1,9 @@
+/opt/1panel/apps/openresty/openresty/log/management.timing.log {
+    daily
+    rotate 14
+    maxsize 20M
+    missingok
+    notifempty
+    compress
+    copytruncate
+}

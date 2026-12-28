@@ -55,6 +55,7 @@ public class GitHubCommits {
   @Async("asyncExecutor")
   @Scheduled(fixedDelay = 3000, initialDelay = 4000)
   public void sync() {
+    if (!ScheduledJobOwner.active()) return;
     if (!busy.compareAndSet(false,true)) return;
     try {
       var jobs = d.db.queryForList("SELECT DISTINCT b.*,o.github_ref " + JOIN + """

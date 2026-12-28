@@ -35,9 +35,16 @@
 
 ## 切换和异常恢复
 
-接收端锁定本站，检查运行中的 JAR、包摘要、提交号、路径和目录冲突。写入新的 API 及静态版本目录，更新 RELEASE，仅重建 api。通过本机 HTTPS 健康检查后，原子替换 current，再逐字节核对两个 HTML 与包内内容，复查 API。只把 web 内容放进站点，不上传服务器配置，不重建数据库、Redis 或 OpenResty。
+接收端锁定本站，检查运行中的 JAR、包摘要、提交号、路径、可用内存和目录冲突。当前服务继续处理请求，候选服务使用另一个本机端口启动。确认候选健康后，原子切换 current，同时选定静态站点与 API。核对两个 HTML、健康接口和实际转发端口，通过后交接定时任务并停止旧进程。previous 仅用于旧页面引用的静态资源。数据库、Redis 和 OpenResty 在日常发布中保持运行。
 
-若切换阶段抛出异常，接收端尝试恢复旧链接与旧 .env，并重建旧 API。数据库、附件不会自动回退。断电、网络中断、进程被终止或回退失败时，人工核查实际 RELEASE、运行中容器挂载、current、健康接口与迁移记录，按备份方案恢复。保留旧版和失败目录供排查，同一提交号已有目录时拒绝覆盖，需先由维护人核查并移走未使用目录。
+切换验证失败会恢复旧链接、.env 和定时任务归属，停止候选进程。旧进程清理失败会报告失败并保留已验证的新版本。数据库、附件不会自动回退。断电或异常中断时核对 RELEASE、COMPOSE_PROFILES、运行中容器挂载、current、private/schedule/active、健康接口与迁移记录。保留旧版和失败目录供排查，同一提交号已有目录时拒绝覆盖，需先由维护人核查并移走未使用目录。
+
+## 性能与发布检查
+
+- 蓝色实例 api 监听回环端口 18988，绿色实例 api_green 监听 18987。current 目录中存在 .green 时选择绿色。服务器上的接收器、Compose 模板与本站 OpenResty 配置配套更新。首次从单实例升级时设置 COMPOSE_PROFILES=blue，保留原 api 和站点。首次部署及手动恢复时，把当前提交号写入 private/schedule/active，使目录和文件分别为 755 和 644。旧版应用若没有调度开关，请避开每日任务执行窗口升级。
+- 生产切换需预留至少 900 MiB 可用内存，变更期间两个 JVM 共享数据库与 Redis。不兼容的迁移须另开维护窗口。WebSocket 客户端可能重新连接。通过本机 curl --resolve management.cuhkidm.com:443:127.0.0.1 -i https://management.cuhkidm.com/api/health 核对 X-Management-Slot 与返回值 true。
+- 本站与其他域名共用已有的 QUIC 监听和 SSL 入口。按主机情况检查 UDP 443、HTTP/3 与 HTTP/2 回退，禁止重复设置 reuseport。站点配置不改主机默认拥塞控制。首次加载核对登录页及表单，刷新时确认带哈希的 JS 和 CSS 命中浏览器缓存，HTML、API、附件和错误响应不能长期缓存。
+- management.timing.log 仅记录请求分类、状态、协议、时延和传输量。total 是入口处理总时间，upstream 是上游响应时间，单位为秒，rtt_us 是可用时的 TCP 往返时间。安装 management-timing.logrotate 到 /etc/logrotate.d/management-timing，按实际日志卷确认路径。运行 nginx -t 后平滑重载，监测 5xx 和耗时变化。此日志无法统计请求到达服务器以前的连接超时。
 
 ## 与平台 GitHub 采集的关系
 

@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import store from '@/modules/store'
+import PublicLayout from '@/components/layout/PublicLayout.vue'
+import Login from '@/views/Login.vue'
 
 const toProject = (name, query) => (to) => ({ name, params: { projectId: to.params.projectId }, query: query ? query(to) : undefined })
 
@@ -67,7 +69,7 @@ const routes = [
   {
     path: '/public',
     name: 'PublicLayout',
-    component: () => import('@/components/layout/PublicLayout.vue'),
+    component: PublicLayout,
     children: [
       {
         path: '/',
@@ -82,7 +84,7 @@ const routes = [
       {
         path: '/login',
         name: 'Login',
-        component: () => import('@/views/Login.vue')
+        component: Login
       },
       {
         path: '/login/callback/:provider',
