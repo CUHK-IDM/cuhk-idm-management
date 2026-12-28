@@ -1,3 +1,5 @@
+import { missgelCommit, missgelDevelopment, missgelRelease } from './projectPrompts.js'
+
 export const kinds = {
   '服务器公网 IP': '服务器公网 IP',
   项目访问地址: '项目访问地址,管理后台地址,访问方式,账号获取方式',
@@ -100,6 +102,17 @@ export function aiText(data = {}, code = '', name = '', description = '', autoRe
   const prefix = code ? '[' + code + ']' : '[任务编号]'
   const stack = data.services?.map((s) => [s.name, s.version].filter(Boolean).join(' ')).join('、')
   const context = { 技术栈: stack, 搭建说明: data.setup, 验证参考: data.verify, 项目文档: data.guide }
+  if (autoRelease) {
+    return [
+      '请完成 MissGel 的以下工作，验证实际使用效果。',
+      code ? '任务 ' + prefix + ' ' + JSON.stringify(name) : '根据本次需求实现并验证功能。',
+      description && '任务说明 ' + JSON.stringify(description),
+      ...Object.entries(context).filter(([, v]) => v).map(([k, v]) => k + ' ' + JSON.stringify(v)),
+      data.promptBody?.trim() || missgelDevelopment,
+      code ? '提交时首行使用 ' + prefix + ' 加改动说明。' : missgelCommit,
+      '按本次交付目标执行。开发提交推送到功能分支或 develop。正式上线时' + missgelRelease
+    ].filter(Boolean).join('\n')
+  }
   return [
     '你是本项目的开发协作者。请完成以下任务，并提供可复核的交付结果。',
     code
@@ -116,9 +129,7 @@ export function aiText(data = {}, code = '', name = '', description = '', autoRe
     '仅在用户明确授权后提交。首行使用「' +
       prefix +
       ' 动作与可验证结果」，只含一个真实任务号，正文写原因、验证和风险。按文件暂存，排除凭据、个人数据及构建产物。',
-    autoRelease
-      ? 'MissGel 仅提交开发时推送 develop 或功能分支。用户明确要求上线时核对完整变更范围，PR 检查通过后用自己的 Write 权限合并到 main。禁止直接推送 main。main 构建成功后自动触发 MissGel production，无需管理员审批。核对正式站 https://dashboard.missgel.net/ 的 X-MissGel-Revision 和登录页，汇报 PR、Actions 和验证结果。'
-      : '仅按授权推送 develop，不得直接推送 main。未经单独授权不得合并 main、发起部署或修改生产数据。main 构建成功不代表上线。production 必须由指定负责人逐次亲自审批，禁止代审。'
+    '仅按授权推送 develop，不得直接推送 main。未经单独授权不得合并 main、发起部署或修改生产数据。main 构建成功不代表上线。production 必须由指定负责人逐次亲自审批，禁止代审。'
   ]
     .filter(Boolean)
     .join('\n')
