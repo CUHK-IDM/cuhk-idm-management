@@ -93,7 +93,7 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
         <div v-for="r in data.requirements" :key="r.id" class="rq" @click="router.push('/projects/' + p + '/requirements/' + r.id + '?tab=design')">
           <el-tag size="small" :type="r.todo === 'DESIGN' ? 'warning' : 'danger'">{{ r.todo === 'DESIGN' ? '编写设计' : '评审设计' }}</el-tag>
           <span class="rn">{{ codeLabel(r.code, 'REQUIREMENT') }} {{ r.name }}</span>
-          <span class="muted" :class="{ late: r.design_due && dayjs(r.design_due).isBefore(dayjs()) }">设计截止 {{ full(r.design_due) }}</span>
+          <span v-if="r.design_due" class="muted" :class="{ late: r.design_due && dayjs(r.design_due).isBefore(dayjs()) }">设计截止 {{ full(r.design_due) }}</span>
         </div>
       </section>
 

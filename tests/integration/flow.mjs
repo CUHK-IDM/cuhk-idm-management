@@ -53,6 +53,30 @@ const reqBody = {
   source: '客户沟通',
   description: '财务需要按筛选条件导出订单'
 }
+assert(me.menus.indexOf('sprints') < me.menus.indexOf('requirements'))
+const reviewPath = root + '/design-review'
+const before = (await pm.call(root + '/me')).settings
+assert(!before.design_review_enabled)
+const switchReview = { revision: before.permission_revision, enabled: true }
+await dev.call(reviewPath, switchReview, 'PUT', 403)
+const simple = await po.call(root + '/requirements', { name: '免评审设计', sprintId: sid, ownerId: po.user.id })
+assert(!simple.actions.reviewEnabled && !simple.design_due && !simple.reviewer_id)
+const archived = await po.call('/requirements/' + simple.id + '/design/submit', { revision: simple.revision, content: '直接归档' })
+assert.equal(archived.status, 'DESIGNED')
+assert(!archived.designs[0].reviewer_id)
+await pm.call(reviewPath, switchReview, 'PUT')
+await pm.call(reviewPath, switchReview, 'PUT', 409)
+await po.call(root + '/requirements', { name: '缺少评审信息', sprintId: sid, ownerId: po.user.id }, 'POST', 422)
+const refs = root + '/github/repository-references'
+const reference = { repository: 'https://github.com/Org/Example.git' }
+await dev.call(refs, reference, 'POST', 403)
+await pm.call(refs, { repository: 'https://github.com/Org/Bad?token=test' }, 'POST', 422)
+await pm.call(refs, reference)
+assert.deepEqual(await pm.call(refs), ['org/example'])
+assert(!(await dev.call(root + '/help-scope')).codeRepositories.includes('org/example'))
+assert(!(await pm.call(root + '/github/repositories')).some(r => r.repo === 'org/example'))
+await pm.call(refs + '?repository=org%2Fexample', undefined, 'DELETE')
+assert.deepEqual(await pm.call(refs), [])
 await dev.call(root + '/requirements', reqBody, 'POST', 403)
 await po.call(root + '/requirements', { ...reqBody, ownerId: dev.user.id }, 'POST', 422)
 await po.call(root + '/requirements', { ...reqBody, designDue: day(11) }, 'POST', 422)
@@ -64,7 +88,7 @@ assert.equal(req.status, 'DESIGNING')
 await dev.call(root + '/requirements', undefined, 'GET', 403)
 await dev.call('/requirements/' + rid, undefined, 'GET', 403)
 await lead.call('/requirements/' + rid, undefined, 'GET', 403)
-assert.equal((await lead.call(root + '/requirements')).length, 0)
+assert.deepEqual((await lead.call(root + '/requirements')).map(r => r.id), [simple.id])
 await pm.call('/requirements/' + rid + '/design', { revision: req.revision, content: '<p>草稿</p>' }, 'PUT', 403)
 req = await po.call('/requirements/' + rid + '/design', { revision: req.revision, content: '<p>第一版草稿</p>' }, 'PUT')
 await po.call('/requirements/' + rid + '/design/submit', { revision: req.revision - 1, content: '<p>x</p>' }, 'POST', 409)
@@ -81,7 +105,7 @@ req = await po.call('/requirements/' + rid + '/design/submit', { revision: req.r
 req = await pm.call('/requirements/' + rid + '/design/approve', { revision: req.revision, note: '可以拆解' })
 assert.equal(req.status, 'DESIGNED')
 assert.equal(req.design_version, 2)
-assert.equal((await lead.call(root + '/requirements')).length, 1)
+assert.deepEqual(new Set((await lead.call(root + '/requirements')).map(r => r.id)), new Set([simple.id, rid]))
 const leadView = await lead.call('/requirements/' + rid)
 assert(leadView.designs.every((x) => x.state === 'APPROVED'))
 const pmNotes = await po.call('/notifications?projectId=' + p)

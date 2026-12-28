@@ -199,6 +199,7 @@ try {
   const b = await session(0, true)
   await b.goto(consoleUrl + '/users')
   await checkBrand(b)
+  assert.equal(await b.getByText('数据查询', {exact:true}).count(), 0)
   await b.getByText('批量导入').first().click()
   await b.getByText('下载模板').waitFor()
   await b.getByText('产品经理、开发、测试或访客').first().waitFor()

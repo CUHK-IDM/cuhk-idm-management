@@ -13,6 +13,7 @@ const emit = defineEmits(['update:modelValue', 'saved'])
 const route = useRoute()
 const p = route.params.projectId
 const me = useMe()
+const review = computed(() => props.req?.status === 'REVIEWING' || !!me.value.settings?.design_review_enabled)
 const editing = computed(() => !!props.req)
 const visible = computed({ get: () => props.modelValue, set: (v) => emit('update:modelValue', v) })
 const sprints = ref([])
@@ -70,9 +71,9 @@ async function save() {
     name: f.name,
     sprintId: f.sprintId || null,
     ownerId: f.ownerId || null,
-    reviewerId: f.reviewerId || null,
-    designDue: iso(f.designDue),
-    dueTime: iso(f.dueTime),
+    reviewerId: review.value ? f.reviewerId : null,
+    designDue: review.value ? iso(f.designDue) : null,
+    dueTime: review.value ? iso(f.dueTime) : null,
     priority: f.priority,
     source: f.source,
     designPublic: f.designPublic,
@@ -111,16 +112,16 @@ async function save() {
         </el-form-item>
         <el-form-item label="需求负责人" required>
           <PersonSelect v-model="f.ownerId" :roles="['PM', 'PRODUCT']" placeholder="谁来编写需求设计" />
-          <div class="hint">负责编写需求设计并提交评审</div>
+          <div class="hint">{{ review ? '负责编写需求设计并提交评审' : '负责编写需求设计，提交后直接归档' }}</div>
         </el-form-item>
-        <el-form-item label="评审人" required>
+        <el-form-item v-if="review" label="评审人" required>
           <PersonSelect v-model="f.reviewerId" :roles="['PM', 'PRODUCT']" placeholder="谁来评审设计" />
           <div class="hint">{{ selfReview ? '负责人与评审人相同：提交设计时直接归档（自评审）' : '评审通过即视为需求验收，设计归档后可以拆解任务' }}</div>
         </el-form-item>
-        <el-form-item label="设计截止" required>
+        <el-form-item v-if="review" label="设计截止" required>
           <el-date-picker v-model="f.designDue" type="datetime" format="YYYY-MM-DD HH:mm" placeholder="设计需在何时提交" style="width: 100%" />
         </el-form-item>
-        <el-form-item label="需求截止">
+        <el-form-item v-if="review" label="需求截止">
           <el-date-picker v-model="f.dueTime" type="datetime" format="YYYY-MM-DD HH:mm" placeholder="选填，整个需求期望完成的时间" style="width: 100%" />
           <div class="hint">不能早于设计截止；拆解任务时作为参考</div>
         </el-form-item>

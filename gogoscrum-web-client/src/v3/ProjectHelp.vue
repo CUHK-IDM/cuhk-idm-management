@@ -20,8 +20,8 @@ const open = ref(false),
   tour = ref(false),
   step = ref(0),
   targets = shallowRef([])
-const topics = computed(() => (scope.value ? helpTopics(scope.value, addCases.value) : []))
-const groups = ['从零开始', '流程详解', '模块操作']
+const topics = computed(() => (scope.value ? helpTopics(scope.value, addCases.value, location.origin + '/api/developer/v1', route.params.projectId) : []))
+const groups = ['从零开始', '流程详解', '模块操作', '开发者']
 const keyword = computed(() => query.value.trim().toLowerCase())
 const matches = computed(() =>
   topics.value.filter((t) =>
@@ -191,6 +191,7 @@ watch(
             placeholder="搜索操作或问题，例如「确认完成」「受阻」"
             aria-label="搜索帮助手册" />
           <el-button v-if="local" text type="primary" @click="jump(local.id)">本页指南 · {{ local.title }}</el-button>
+          <el-button v-if="byId('developer')" text type="primary" @click="jump('developer')">开发者手册</el-button>
           <span class="role">{{ scope.roleNames.join(' · ') || '管理员' }}</span>
         </div>
         <div v-if="current" class="chapters">
@@ -242,7 +243,7 @@ watch(
                 <div>
                   <b>{{ name }}</b>
                   <p v-for="(line, j) in content.split('\n')" :key="j">{{ line }}</p>
-                  <div v-if="example" class="example">{{ example }}</div>
+                  <div v-if="example" class="example" style="overflow-wrap:anywhere">{{ example }}</div>
                   <button v-if="byId(id)" @click="jump(id)">
                     查看「{{ byId(id).title }}」{{ byId(id).path ? '操作步骤' : '流程' }} →
                   </button>

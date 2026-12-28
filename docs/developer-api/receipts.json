@@ -1,0 +1,50 @@
+[
+  {
+    "requestId": "88888888-1111-4111-8111-000000000001",
+    "projectId": "1585299530750930901",
+    "code": "SHOP-12",
+    "revision": 4,
+    "result": "DRAFT_SAVED",
+    "status": "DESIGNING"
+  },
+  {
+    "requestId": "88888888-1111-4111-8111-000000000002",
+    "projectId": "1585299530750930901",
+    "code": "SHOP-12",
+    "revision": 7,
+    "result": "TASKS_CREATED",
+    "status": "IN_PROGRESS",
+    "tasks": [
+      {
+        "ref": "api",
+        "id": "201",
+        "code": "SHOP-T13",
+        "caseIds": [
+          "301",
+          "302"
+        ]
+      },
+      {
+        "ref": "ui",
+        "id": "202",
+        "code": "SHOP-T14",
+        "caseIds": [
+          "303",
+          "304"
+        ]
+      }
+    ]
+  },
+  {
+    "requestId": "88888888-1111-4111-8111-000000000003",
+    "projectId": "1585299530750930901",
+    "code": "SHOP-T13",
+    "revision": 3,
+    "result": "PROGRESS_ADDED",
+    "status": "DEV",
+    "progressId": "501",
+    "outputIds": [
+      "601"
+    ]
+  }
+]

@@ -40,12 +40,47 @@ public class GitHubApi {
 
   public record Input(String repository) {}
 
+  static String repository(String raw) {
+    String name = Objects.toString(raw, "").trim().toLowerCase(Locale.ROOT)
+        .replaceFirst("^https://github[.]com/", "").replaceFirst("/$", "").replaceFirst("[.]git$", "");
+    require(valid(name), "请填写 owner/repo、GitHub 仓库主页或 HTTPS 克隆地址");
+    return name;
+  }
+
+  @GetMapping("/repository-references")
+  public List<String> references(@PathVariable long p) {
+    manager(p);
+    return d.db.queryForList("SELECT repo FROM project_repository_reference WHERE project_id=? ORDER BY repo", String.class, p);
+  }
+
+  // An explicit address-only registration never grants collection or commit visibility.
+  @Transactional
+  @PostMapping("/repository-references")
+  public void register(@PathVariable long p, @RequestBody Input input) {
+    manager(p);
+    String name = repository(input.repository());
+    d.one("SELECT id FROM project WHERE id=? FOR UPDATE", p);
+    require(!d.any("SELECT 1 FROM github_repository_binding WHERE project_id=? AND repo=?", p, name), "此项目已关联该仓库");
+    require(d.db.update("INSERT IGNORE INTO project_repository_reference(project_id,repo,created_by) VALUES(?,?,?)",
+        p, name, d.uid()) == 1, "此项目已登记该仓库");
+    d.log("GITHUB_REGISTER", p);
+    d.signal(p, "GITHUB", p);
+  }
+
+  @Transactional
+  @DeleteMapping("/repository-references")
+  public void removeReference(@PathVariable long p, @RequestParam String repository) {
+    manager(p);
+    require(d.db.update("DELETE FROM project_repository_reference WHERE project_id=? AND repo=?",
+        p, repository(repository)) == 1, "未找到待授权地址");
+    d.log("GITHUB_UNREGISTER", p);
+    d.signal(p, "GITHUB", p);
+  }
+
   @PostMapping("/repositories")
   public void bind(@PathVariable long p, @RequestBody Input input) {
     manager(p);
-    String name = Objects.toString(input.repository(),"").trim().toLowerCase(Locale.ROOT)
-        .replaceFirst("^https://github[.]com/","").replaceFirst("/$","");
-    require(valid(name),"请填写 owner/repo 或 GitHub 仓库主页地址");
+    String name = repository(input.repository());
     require(!d.any("SELECT 1 FROM github_repository_binding WHERE project_id=? AND repo=?",p,name),
         "此项目已关联该仓库");
     Repo repo;
@@ -55,13 +90,15 @@ public class GitHubApi {
       require(false,switch (ex.state) {
         case "LIMIT" -> "GitHub 请求达到限额，请在 "+ex.delay+" 秒后重试";
         case "UNAVAILABLE" -> "暂时无法连接 GitHub，请检查网络和代理";
-        default -> "无法核实仓库，请检查仓库名、GitHub App 安装范围和只读授权";
+        default -> "无法核实仓库。私有仓库可先登记地址，再配置 GitHub App 安装范围和只读授权";
       });
       return;
     }
     try {
       tx.executeWithoutResult(status -> {
         manager(p);
+        d.one("SELECT id FROM project WHERE id=? FOR UPDATE", p);
+        d.db.update("DELETE FROM project_repository_reference WHERE project_id=? AND repo=?", p, name);
         d.db.update("""
             INSERT INTO github_repository_binding(project_id,repo,repository_id,installation_id,is_private,created_by)
             VALUES(?,?,?,?,?,?)

@@ -161,7 +161,7 @@ WHERE i.id=?
           rid,
           "需求已完成：" + r.get("name"),
           "全部任务已归档",
-          List.of(r.get("created_by_user_id"), r.get("review_user_id")));
+          List.of(r.get("created_by_user_id"), r.get("review_user_id") == null ? r.get("owner_id") : r.get("review_user_id")));
   }
 
   /** 正式成员（非访客、账号启用）。 */

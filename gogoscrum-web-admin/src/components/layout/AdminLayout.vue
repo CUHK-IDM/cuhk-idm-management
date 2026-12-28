@@ -20,9 +20,6 @@
             ><span>{{ $t('adminLayout.menu.project') }}</span></template
           >
         </el-menu-item>
-        <el-menu-item index="IssueList" :route="{name:'IssueList'}" :class="{'menu-selected':['IssueList','FileList','DocList','DocView'].includes($route.name)}">
-          <el-icon><Files /></el-icon><template #title>数据查询</template>
-        </el-menu-item>
         <el-menu-item
           index="SettingEdit"
           :route="{ name: 'SettingEdit' }"
@@ -35,13 +32,6 @@
       </el-menu>
     </el-aside>
     <el-main class="main-content">
-      <div v-if="['IssueList','FileList','DocList','DocView'].includes($route.name)" style="padding:15px 5% 0">
-        <el-radio-group :model-value="$route.name==='DocView'?'DocList':$route.name" @change="name=>$router.push({name})">
-          <el-radio-button value="IssueList">任务</el-radio-button>
-          <el-radio-button value="FileList">上传文件</el-radio-button>
-          <el-radio-button value="DocList">在线文档</el-radio-button>
-        </el-radio-group>
-      </div>
       <router-view v-slot="{ Component, route }">
         <component :is="Component" :key="route.path" />
       </router-view>

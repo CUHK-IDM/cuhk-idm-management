@@ -106,7 +106,7 @@ public class TeamApi {
   public Map<String, Object> teams(@PathVariable long p) {
     var w = a.read(p);
     return Map.of(
-        "actions", Map.of("tiered", w.restricted(), "canConfigure", a.managesMembers(w),
+        "actions", Map.of("tiered", w.restricted(), "designReview", d.any("SELECT 1 FROM project WHERE id=? AND design_review_enabled=1",p), "canConfigure", a.managesMembers(w),
             "canEditTeams", a.managesMembers(w) || (!w.restricted() && w.formal()),
             "canCreate", w.formal(),
             "revision", d.count("SELECT permission_revision FROM project WHERE id=?",p)),

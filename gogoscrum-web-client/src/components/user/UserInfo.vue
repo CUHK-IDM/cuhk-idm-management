@@ -75,6 +75,7 @@
               }}</el-button>
             </div>
           </el-tab-pane>
+          <el-tab-pane label="开发者令牌" lazy><PersonalTokens v-if="dialogVisible" /></el-tab-pane>
           <el-tab-pane v-if="oauthProviders.length" :label="$t('userInfo.oauth.title')">
             <OauthBindings v-if="userInfo.id" :user="userInfo" :providers="oauthProviders" />
           </el-tab-pane>
@@ -85,6 +86,7 @@
 </template>
 
 <script>
+import PersonalTokens from '@/v3/PersonalTokens.vue'
 import { userApi } from '@/api/user.js'
 import uploader from '@/utils/uploader.js'
 import utils from '@/utils/util.js'
@@ -95,6 +97,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 export default {
   components: {
     Avatar,
+    PersonalTokens,
     OauthBindings
   },
   name: 'UserEdit',

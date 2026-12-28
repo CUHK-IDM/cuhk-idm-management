@@ -38,26 +38,7 @@ const routes = [
             name: 'UserList',
             component: () => import('@/views/UserList.vue')
           },
-          {
-            path: 'issues',
-            name: 'IssueList',
-            component: () => import('@/views/IssueList.vue')
-          },
-          {
-            path: 'files',
-            name: 'FileList',
-            component: () => import('@/views/FileList.vue')
-          },
-          {
-            path: 'docs',
-            name: 'DocList',
-            component: () => import('@/views/DocList.vue')
-          },
-          {
-            path: 'docs/:docId',
-            name: 'DocView',
-            component: () => import('@/views/DocView.vue')
-          },
+
           {
             path: 'settings',
             name: 'SettingEdit',

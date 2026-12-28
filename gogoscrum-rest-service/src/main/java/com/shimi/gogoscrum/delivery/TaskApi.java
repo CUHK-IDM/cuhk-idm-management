@@ -632,6 +632,11 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
 
   @PostMapping("/tasks/{id}/progress")
   public Map<String, Object> progress(@PathVariable long id, @RequestBody Progress in) {
+    recordProgress(id, in);
+    return detail(id);
+  }
+
+  long recordProgress(long id, Progress in) {
     var c = ctx(id, true);
     allow(c.w().formal());
     String kind = in.kind() == null ? "PROGRESS" : in.kind();
@@ -665,7 +670,7 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
         f.move(f.task(id, true), "DEV", null, "提交第一条进展，开始执行");
       } else bump(c);
     } else d.signal(c.p(), "ISSUE", id);
-    return detail(id);
+    return pid;
   }
 
   @PostMapping("/progress/{pid}/withdraw")

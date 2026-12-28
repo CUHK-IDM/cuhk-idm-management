@@ -93,7 +93,7 @@ try {
     assert(await m.locator('.res').evaluate((e) => e.scrollWidth <= e.clientWidth + 1), tab)
   }
   assert.equal(await m.getByText('编辑提示词').count(), 0)
-  assert.match(await m.locator('.deliveryFlow pre').innerText(), /先核对测试用例和回归范围/)
+  assert.match(await m.locator('.deliveryFlow pre.copy').innerText(), /先核对测试用例和回归范围/)
   await a.goto(base + 'board')
   await a.locator('.col-head').first().waitFor()
   await a.locator('.card').first().click()

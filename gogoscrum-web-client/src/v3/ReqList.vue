@@ -26,6 +26,10 @@ async function load() {
 }
 load()
 useLive(load)
+const statusOptions = computed(() => {
+  if (me.value.settings?.design_review_enabled || rows.value.some(r => r.status === 'REVIEWING')) return REQ_STATUS
+  return Object.fromEntries(Object.entries(REQ_STATUS).filter(([key]) => key !== 'REVIEWING'))
+})
 const counts = computed(() => rows.value.reduce((m, r) => ((m[r.status] = (m[r.status] || 0) + 1), m), {}))
 const shown = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
@@ -37,13 +41,13 @@ const leadOnly = computed(() => !(me.value.can?.pm || me.value.can?.product || m
 const pct = (r) => (r.task_total ? Math.round((r.task_done * 100) / r.task_total) : 0)
 </script>
 <template>
-  <Page title="需求" :caption="leadOnly ? '这里只显示设计已归档的需求，可查看设计并据此安排任务。' : '需求由负责人编写设计、评审人评审归档后再拆解为工作任务。评审通过即视为需求验收。'">
+  <Page title="需求" :caption="leadOnly ? '这里只显示设计已归档的需求，可查看设计并据此安排任务。' : '负责人编写并提交设计，归档后即可拆解工作任务。项目开启评审时，须先通过评审。'">
     <template #actions>
       <el-button v-if="me.can?.createRequirement" type="primary" icon="Plus" @click="creating = true">新建需求</el-button>
     </template>
     <el-tabs v-model="status" class="status-tabs">
       <el-tab-pane :label="'全部 ' + rows.length" name="" />
-      <el-tab-pane v-for="(s, k) in REQ_STATUS" :key="k" :label="s.name + ' ' + (counts[k] || 0)" :name="k" />
+      <el-tab-pane v-for="(s, k) in statusOptions" :key="k" :label="s.name + ' ' + (counts[k] || 0)" :name="k" />
     </el-tabs>
     <div class="delivery-tools">
       <el-select v-model="sprintId" clearable placeholder="全部迭代" aria-label="迭代" @change="load">
@@ -64,11 +68,12 @@ const pct = (r) => (r.task_total ? Math.round((r.task_done * 100) / r.task_total
         <template #default="{ row }"><el-tag :type="REQ_STATUS[row.status]?.tag" effect="light">{{ REQ_STATUS[row.status]?.name }}</el-tag></template>
       </el-table-column>
       <el-table-column label="负责人" prop="owner_name" width="90" />
-      <el-table-column label="评审人" prop="reviewer_name" width="90" />
+      <el-table-column v-if="me.settings?.design_review_enabled || rows.some(r => r.status === 'REVIEWING')" label="评审人" prop="reviewer_name" width="90" />
       <el-table-column label="设计" width="110">
         <template #default="{ row }">
           <span v-if="row.design_version">第 {{ row.design_version }} 版</span>
-          <span v-else class="muted">截止 {{ day(row.design_due) }}</span>
+          <span v-else-if="row.design_due && (me.settings?.design_review_enabled || row.status === 'REVIEWING')" class="muted">截止 {{ day(row.design_due) }}</span>
+          <span v-else class="muted">尚未归档</span>
         </template>
       </el-table-column>
       <el-table-column label="任务进度" width="170">

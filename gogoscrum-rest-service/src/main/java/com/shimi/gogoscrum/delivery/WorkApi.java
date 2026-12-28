@@ -302,8 +302,8 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
     metrics.put("waitArchive", all.stream().filter(t -> "WAIT_ARCHIVE".equals(t.get("status"))).count());
     var req = d.db.queryForMap(
         "SELECT COALESCE(SUM(requirement_status='DESIGNING'),0) designing,COALESCE(SUM(requirement_status='REVIEWING'),0) reviewing,"
-            + " COALESCE(SUM(requirement_status IN ('DESIGNING','REVIEWING') AND design_due<NOW()),0) design_overdue"
-            + " FROM issue WHERE project_id=? AND type='REQUIREMENT'",
+            + " COALESCE(SUM((p.design_review_enabled OR requirement_status='REVIEWING') AND requirement_status IN ('DESIGNING','REVIEWING') AND design_due<NOW()),0) design_overdue"
+            + " FROM issue JOIN project p ON p.id=issue.project_id WHERE project_id=? AND type='REQUIREMENT'",
         p);
     metrics.putAll(Access.out(req));
     o.put("metrics", Access.out(metrics));
@@ -324,7 +324,7 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
         "SELECT r.id,CONCAT(p.code,'-',r.code) code,r.name,u.nickname owner_name,r.requirement_status,r.design_due,"
             + " DATEDIFF(NOW(),r.design_due) late_days FROM issue r JOIN project p ON p.id=r.project_id LEFT JOIN user u ON u.id=r.owner_id"
             + " WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status IN ('DESIGNING','REVIEWING')"
-            + " AND (r.design_due<NOW() OR r.requirement_status='REVIEWING')",
+            + " AND ((p.design_review_enabled AND r.design_due<NOW()) OR r.requirement_status='REVIEWING')",
         p))) {
       if (leadOnly) break;
       var m = new LinkedHashMap<String, Object>();
@@ -403,13 +403,13 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
     return Access.out(
         d.db.queryForList(
             """
-SELECT r.id,CONCAT(p.code,'-',r.code) code,r.name,r.requirement_status status,r.due_time,r.design_due,r.created_time,r.sprint_id,
+SELECT r.id,CONCAT(p.code,'-',r.code) code,r.name,r.requirement_status status,IF((p.design_review_enabled OR r.requirement_status='REVIEWING'),r.due_time,NULL) due_time,IF((p.design_review_enabled OR r.requirement_status='REVIEWING'),r.design_due,NULL) design_due,r.created_time,r.sprint_id,
 u.nickname owner_name,
 (SELECT COUNT(*) FROM issue t WHERE t.requirement_id=r.id AND t.type<>'REQUIREMENT' AND COALESCE(t.sub_status,'')<>'CANCELLED') total,
 (SELECT COUNT(*) FROM issue t WHERE t.requirement_id=r.id AND t.type<>'REQUIREMENT' AND t.sub_status='ARCHIVED') done,
 (SELECT COUNT(*) FROM issue t JOIN issue_group g ON g.id=t.issue_group_id WHERE t.requirement_id=r.id AND t.type<>'REQUIREMENT'
   AND g.stage IN ('TODO','DEV') AND t.due_time<NOW()) overdue,
-(r.requirement_status IN ('DESIGNING','REVIEWING') AND r.design_due<NOW()) design_overdue
+((p.design_review_enabled OR r.requirement_status='REVIEWING') AND r.requirement_status IN ('DESIGNING','REVIEWING') AND r.design_due<NOW()) design_overdue
 FROM issue r JOIN project p ON p.id=r.project_id LEFT JOIN user u ON u.id=r.owner_id
 WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
 """
@@ -566,7 +566,7 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
           "requirements",
           Access.out(
               d.db.queryForList(
-                  "SELECT r.id,CONCAT(p.code,'-',r.code) code,r.name,r.requirement_status status,r.design_due,"
+                  "SELECT r.id,CONCAT(p.code,'-',r.code) code,r.name,r.requirement_status status,IF((p.design_review_enabled OR r.requirement_status='REVIEWING'),r.design_due,NULL) design_due,"
                       + " IF(r.requirement_status='DESIGNING','DESIGN','REVIEW') todo FROM issue r JOIN project p ON p.id=r.project_id"
                       + " WHERE r.project_id=? AND r.type='REQUIREMENT' AND ((r.requirement_status='DESIGNING' AND r.owner_id=?)"
                       + " OR (r.requirement_status='REVIEWING' AND r.review_user_id=?)) ORDER BY r.design_due",
@@ -634,7 +634,7 @@ SELECT * FROM (
     int sent = 0;
     for (var r : d.db.queryForList(
         "SELECT r.id,r.project_id,r.name,r.owner_id,r.created_by_user_id,r.design_due<NOW() late FROM issue r JOIN project p ON p.id=r.project_id AND p.deleted=0"
-            + " WHERE r.type='REQUIREMENT' AND r.requirement_status='DESIGNING' AND r.design_due<DATE_ADD(NOW(),INTERVAL 1 DAY)")) {
+            + " WHERE r.type='REQUIREMENT' AND r.requirement_status='DESIGNING' AND p.design_review_enabled AND r.design_due<DATE_ADD(NOW(),INTERVAL 1 DAY)")) {
       boolean late = num(r.get("late")) == 1;
       n.emit("N05", num(r.get("project_id")), "REQUIREMENT", num(r.get("id")), (late ? "需求设计已逾期：" : "需求设计明天截止：") + r.get("name"), null,
           List.of(r.get("owner_id") == null ? 0L : r.get("owner_id"), r.get("created_by_user_id")), true, null);
