@@ -2,6 +2,7 @@ import { branchTree } from '../../gogoscrum-web-client/src/v3/resourceOptions'
 import { describe, it, expect } from 'vitest'
 import {
   empty,
+  makeCard,
   normalizeResource,
   regions,
   images,
@@ -15,6 +16,11 @@ import {
   aiText
 } from '../../gogoscrum-web-client/src/v3/resources.js'
 describe('项目资源', () => {
+  it('服务器公网 IP 默认隐藏，项目入口仅提供账号获取方式', () => {
+    expect(makeCard('服务器公网 IP').visible).toBe(false)
+    const fields = makeCard('项目访问地址').fields.map(f => f.label)
+    expect(fields).toEqual(['项目访问地址', '管理后台地址', '访问方式', '账号获取方式'])
+  })
   it('兼容旧域名及明确的月预算，年预算单位固定', () => {
     const { demand: d } = normalizeResource({
       demand: {

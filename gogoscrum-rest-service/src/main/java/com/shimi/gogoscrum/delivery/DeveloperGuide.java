@@ -79,17 +79,18 @@ class DeveloperGuide {
           entry(
               "progress",
               "任务进展与成果",
-              "在任务中登记进展及非 GitHub 成果，归属当前令牌账号。",
+              "提交 GitHub、文档、设计稿及演示等成果，归属当前令牌账号。",
               "tasks:read、progress:write。上传附件另加 files:write。",
-              "GET T → POST T/progress。T = P/tasks/{任务编号}。首次进展会开始任务。链接同时进入成果汇总，普通附件只显示在进展中。",
+              "GET T → POST T/progress。T = P/tasks/{任务编号}。首次进展会开始任务。到任务详情「工作成果」核对链接，到「我的任务 → 已完成 → 我的进展」查提交记录。普通附件保留在进展中。",
               """
-{"revision":2,"content":"完成联调，跨月场景待验证","outputs":[{"title":"联调说明","kind":"DOC","url":"https://example.org/doc"}]}
+{"revision":2,"content":"完成联调，跨月场景待验证","outputs":[{"kind":"COMMIT","url":"https://github.com/example/shop/commit/abcdef1234567890abcdef1234567890abcdef12","commit":{"message":"修复查询条件","additions":8,"deletions":2}},{"title":"联调说明","kind":"DOC","url":"https://example.org/doc"}]}
 """,
               common
                   + """
 任务：{任务编号}。实际完成内容、验证结果及链接或文件：{填写}。请录入任务进展。
 GET {TASK}。核对任务名、revision、已有成果与里程碑。仅 TODO 或 DEV 且有 addProgress 时 POST {TASK}/progress。
-JSON {revision,content,outputs?,fileIds?,milestoneId?}。content 只写可证实的已完成、未验证和阻塞项。outputs 每次最多 10 个 {title,url,kind}，演示 DEMO、原型 DESIGN、文档 DOC、其他 OTHER。不要登记重复提交、含密码或临时签名的链接。不虚构测试通过。
+JSON {revision,content,outputs?,fileIds?,milestoneId?}。content 只写可证实的已完成、未验证和阻塞项。outputs 每次最多 10 个 {url,title?,kind?,commit?}，GitHub 提交 COMMIT、拉取请求 PR、仓库 REPO 按链接自动识别，演示 DEMO、原型 DESIGN、文档 DOC、其他 OTHER。不要登记重复提交、含密码或临时签名的链接。不虚构测试通过。
+GitHub 提交使用 https://github.com/组织/仓库/commit/完整SHA。核对已推送的远端和任务归属，用 git show -s --format=%s SHA、git show --shortstat --format= SHA 读取本地提交。可带 commit 对象，如 {"message":"修复查询条件","additions":8,"deletions":2}。message 为 1 至 500 字，行数不确定时成对省略。仅填写允许项目成员看到的摘要，不上传源码、密钥、作者邮箱等。无法确认概览时只交链接。成员提供的概览未经 GitHub 核验，不能代填作者、状态。没有仓库采集授权也可登记。
 附件先 POST {TASK}/files，multipart 字段 file，返回的 fileId 放入 fileIds，最多 20 个。没有成果链接就只提交文字或附件。首次进展会开始任务，仅我明确要求完成指定节点才传 milestoneId。收到 PROGRESS_ADDED 后报告任务、进展 ID、成果数和状态。
 """));
     String project = "{BASE}/projects/" + p;

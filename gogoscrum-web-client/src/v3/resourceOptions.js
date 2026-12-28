@@ -7,6 +7,11 @@ const providers = ['阿里云', '轻极云', '腾讯云', '华为云', 'AWS', '�
 const storage = ['系统盘', '数据盘', '数据库', '上传文件', '日志', '对象存储']
 const domains = ['app.example.com', 'admin.example.com', 'api.example.com']
 const preset = {
+  '服务器公网 IP': [],
+  项目访问地址: [],
+  管理后台地址: [],
+  访问方式: ['直接访问', '内网访问', 'VPN', 'SSH 隧道'],
+  账号获取方式: ['使用本人账号', '统一身份认证', '向项目经理申请', '无需登录'],
   云厂商: providers,
   服务商: [...providers, '百炼', 'Dify', '自建知识库'],
   地域与可用区: regions.flatMap(([r, , zs]) => [r, ...[...zs].map((z) => r + ' · ' + z)]),
@@ -85,6 +90,8 @@ export function values(label, cards = []) {
   return [...saved, ...choices]
 }
 export const names = {
+  '服务器公网 IP': ['应用服务器公网 IP','网关公网 IP'],
+  项目访问地址: ['项目访问地址','测试站点','应用入口'],
   主机: ['应用服务器', '数据库服务器', '构建服务器', '云服务器'],
   域名: ['访问域名', '公开访问入口', '管理端域名'],
   反向代理: ['服务与反向代理', '网关与代理'],

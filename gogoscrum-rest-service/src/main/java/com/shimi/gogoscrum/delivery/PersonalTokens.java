@@ -24,6 +24,7 @@ public class PersonalTokens {
           "tasks:read",
           "tasks:create",
           "progress:write",
+          "startup:read",
           "files:read",
           "files:write");
   private static final SecureRandom RANDOM = new SecureRandom();
@@ -69,14 +70,15 @@ public class PersonalTokens {
       var w = access.who(num(project.get("id")));
       if (!w.formal()) continue;
       var row = Access.out(project);
-      row.put("scopes", available(w));
+      row.put("scopes", available(w, project.get("code")));
       result.add(row);
     }
     return result;
   }
 
-  Set<String> available(Access.Who w) {
+  Set<String> available(Access.Who w, Object projectCode) {
     var s = new LinkedHashSet<>(List.of("tasks:read", "progress:write", "files:write"));
+    if ("MGL".equals(projectCode)) s.add("startup:read");
     if (access.seesRequirements(w)) s.addAll(List.of("requirements:read", "files:read"));
     if (w.pm() || w.product()) s.addAll(List.of("design:write", "tasks:create"));
     return s;
@@ -118,7 +120,8 @@ public class PersonalTokens {
         "请指定附件用途");
     for (String project : in.projectIds()) {
       require(project != null && project.matches("[1-9][0-9]{0,18}"), "请选择有效项目");
-      allow(available(access.formal(num(project))).containsAll(scopes));
+      var who = access.formal(num(project));
+      allow(available(who, d.one("SELECT code FROM project WHERE id=?", who.project()).get("code")).containsAll(scopes));
     }
     byte[] random = new byte[32];
     RANDOM.nextBytes(random);

@@ -189,6 +189,44 @@
         }
       }
     },
+    "/projects/{projectId}/startup/bailian": {
+      "get": {
+        "operationId": "readBailianStartup",
+        "summary": "限 MGL 正式成员使用 startup:read 读取本机百炼配置。响应含凭据，禁止记录。",
+        "security": [{ "personalToken": [] }],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/Id" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "仅供受信客户端在内存处理，Cache-Control 为 no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["KB_WORKSPACE", "KB_CHAT_ID", "DASHSCOPE_API_KEY"],
+                  "properties": {
+                    "KB_WORKSPACE": { "type": "string" },
+                    "KB_CHAT_ID": { "type": "string" },
+                    "DASHSCOPE_API_KEY": { "type": "string", "format": "password" }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "401 令牌无效，403 授权不足，404 缺少配置，409 重名，422 来源或格式异常",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
+      }
+    },
     "/projects/{projectId}/requirements/{code}": {
       "get": {
         "operationId": "getRequirement",
@@ -1017,6 +1055,7 @@
                             "tasks:read",
                             "tasks:create",
                             "progress:write",
+                            "startup:read",
                             "files:read",
                             "files:write"
                           ]
@@ -1097,6 +1136,7 @@
                 "tasks:read",
                 "tasks:create",
                 "progress:write",
+                "startup:read",
                 "files:read",
                 "files:write"
               ]
@@ -1172,6 +1212,7 @@
                   "tasks:read",
                   "tasks:create",
                   "progress:write",
+                  "startup:read",
                   "files:read",
                   "files:write"
                 ]
@@ -1250,6 +1291,7 @@
                 "tasks:read",
                 "tasks:create",
                 "progress:write",
+                "startup:read",
                 "files:read",
                 "files:write"
               ]

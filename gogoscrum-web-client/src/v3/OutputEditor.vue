@@ -28,7 +28,7 @@ defineProps({ max: { type: Number, default: 10 } })
       @click="items.push({ url: '', title: '', kind: 'OTHER' })"
       >添加成果链接</el-button
     >
-    <span>首次录入人即完成人。已关联仓库的 GitHub 提交将在保存后自动补全。</span>
+    <span>首次录入人即完成人。未授权仓库可在成果名称填写简要说明，链接和说明对项目成员可见。</span>
   </div>
 </template>
 <style scoped>

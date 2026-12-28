@@ -74,7 +74,8 @@ try {
   const menu = (await a.locator('.left-menu .el-menu-item').allInnerTexts()).map((x) => x.trim())
   console.log('PM menu', menu.join(' / '))
   assert(!menu.includes('版本发布'))
-  for (const m of ['项目总览', '我的任务', '看板', '需求', '任务', '测试用例', '成果汇总', '迭代', '项目资源', '知识库', '项目设置']) assert(menu.includes(m), m)
+  assert(!menu.includes('成果汇总'))
+  for (const m of ['项目总览', '我的任务', '看板', '需求', '任务', '测试用例', '迭代', '项目资源', '知识库', '项目设置']) assert(menu.includes(m), m)
 
   // 看板五列，最后一列完整可见
   await a.goto(base + 'board')
@@ -112,7 +113,6 @@ try {
     ['my', '我的任务'],
     ['requirements', '新建需求'],
     ['tasks', '新建任务'],
-    ['outputs', '全部完成人'],
     ['cases', '新增测试用例'],
     ['sprints', 'Sprint 001'],
     ['releases', '迭代看板'],
@@ -121,8 +121,7 @@ try {
     ['details', '项目信息']
   ]) {
     await a.goto(base + route)
-    if (route === 'outputs') await a.getByRole('heading',{name:'成果汇总'}).waitFor()
-    else await a.getByText(label).first().waitFor()
+    await a.getByText(label).first().waitFor()
     if (route === 'tasks') assert.equal(await a.getByRole('tab',{name:'成果汇总'}).count(),0)
     await a.waitForTimeout(300)
     await a.screenshot({ path: '.local/' + route.replace(/[/?=]/g, '-') + '.png' })

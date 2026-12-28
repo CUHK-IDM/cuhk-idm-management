@@ -43,7 +43,7 @@ try {
   await page.locator('.result').first().waitFor()
   // Simulate one transient failure, without consuming the public GitHub quota.
   let retryAt = 0
-  await page.route('**/github/commits', (route) => {
+  await page.route('**/github/commits*', (route) => {
     if (!retryAt) retryAt = Date.now() + 2500
     const result = Date.now() < retryAt
       ? {state:'UNAVAILABLE',retry:true,retryAfter:3}
@@ -51,31 +51,18 @@ try {
     return route.fulfill({json:{[saved.outputs[0].id]:result}})
   })
   await page.goto(base + 'tasks?view=outputs')
-  await page.waitForURL(base + 'outputs')
-  await page.getByRole('heading', { name: '成果汇总' }).waitFor()
-  await page.getByPlaceholder('任务、节点').fill(title)
-  await page.locator('.el-table a').filter({ hasText: title }).first().waitFor()
-  await page.getByText(/系统会自动重试/).first().waitFor()
-  await page.getByText('补全恢复验证').first().waitFor()
-  assert.equal(await page.getByText('按任务', {exact:true}).count(), 0)
-  await page.getByRole('button',{name:'我的成果'}).click()
-  await page.locator('.el-table a').filter({hasText:title}).first().waitFor()
+  await page.waitForURL(base + 'my')
+  assert.equal(await page.getByText('成果汇总', {exact:true}).count(), 0)
+  await page.locator('.bucket').filter({ hasText: '已完成' }).last().click()
+  await page.getByText(/我的进展 ·/).click()
+  await page.locator('.submission').filter({hasText: '进展与成果演示'}).first().click()
+  await drawer(page).getByText(/系统会自动重试/).first().waitFor()
+  await drawer(page).getByText('补全恢复验证').first().waitFor()
   const other = await session(5)
   await other.goto(base+'outputs?task='+task.id)
-  await other.locator('.el-table a').filter({hasText:title}).first().waitFor()
-  assert.equal(await other.locator('.v3-task-drawer').count(),0)
-  const manager = await session(0)
-  await manager.goto(base + 'outputs')
-  await manager.getByText('按任务',{exact:true}).click()
-  await manager.getByPlaceholder('任务、节点').fill(title)
-  await manager.locator('.el-table .el-link').first().click()
-  const inspector = manager.locator('.output-inspector')
-  await inspector.getByText('成果详情 · 只读').waitFor()
-  await inspector.getByText(/第 1 轮 · 待测试/).waitFor()
-  assert.equal(await manager.locator('.v3-task-drawer').count(), 0)
-  assert.equal(await inspector.getByText('提交进展').count(),0)
-  assert.equal(new URL(manager.url()).searchParams.get('task'), task.id)
-  console.log('节点、提测、讨论、自动恢复、跨成员只读记录与管理视图隔离 OK')
+  await drawer(other).locator('a').filter({hasText:title}).first().waitFor()
+  assert.equal(await other.getByText('成果汇总',{exact:true}).count(),0)
+  console.log('节点、提测、讨论、自动恢复、个人进展与旧链接跳转 OK')
 } finally {
   await browser.close()
 }

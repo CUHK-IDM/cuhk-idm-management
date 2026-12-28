@@ -4,6 +4,7 @@ import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import Page from '@/delivery/Layout.vue'
+import MyProgress from './MyProgress.vue'
 import { api, useLive, useMe, STATUS, STEPS, stepIndex, flags, day, full, ago, plain, ROLE, codeLabel } from './core'
 import store from '@/modules/store'
 const route = useRoute()
@@ -12,6 +13,12 @@ const p = route.params.projectId
 const me = useMe()
 const data = ref(null)
 const bucket = ref('')
+const historyTab = ref('tasks')
+const showProgress = computed(() => bucket.value === 'completed' && historyTab.value === 'progress')
+function selectBucket(key) {
+  historyTab.value = 'tasks'
+  bucket.value = bucket.value === key ? '' : key
+}
 async function load() {
   data.value = await api.get('/projects/' + p + '/my-work')
 }
@@ -23,7 +30,7 @@ const BUCKETS = [
   ['test', '待我测试', '分配给我的待测试和测试中任务', 'purple'],
   ['archive', '待我归档', '测试已通过，等待归档', 'success'],
   ['waiting', '等待他人', '已确认完成，等待测试或归档', 'info'],
-  ['completed', '已完成', '已归档或完成测试的任务（去重）', 'success']
+  ['completed', '已完成', '查看完成任务与我的进展', 'success']
 ]
 const visibleBuckets = computed(() =>
   BUCKETS.filter(([k]) => (k === 'archive' ? me.value.can?.pm : k === 'test' ? me.value.can?.tester || count(k) : true))
@@ -78,12 +85,11 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
 </script>
 <template>
   <Page :title="hello" :caption="data ? '你在本项目的角色：' + (data.roles || []).map((r) => ROLE[r]).join('、') + (overdueCount ? '。有 ' + overdueCount + ' 项任务已延期，请优先处理' : '') : ''">
-    <template #actions><el-button v-if="me.menus?.includes('outputs')" @click="$router.push({name:'Outputs',query:{mine:'1'}})">我的成果</el-button></template>
     <div v-if="data">
       <div class="buckets">
-        <div v-for="[k, name, tip, color] in visibleBuckets" :key="k" class="bucket" :class="[color, { on: bucket === k }]" role="button" tabindex="0" :title="tip" @click="bucket = bucket === k ? '' : k" @keydown.enter="bucket = bucket === k ? '' : k">
+        <div v-for="[k, name, tip, color] in visibleBuckets" :key="k" class="bucket" :class="[color, { on: bucket === k }]" role="button" tabindex="0" :title="tip" @click="selectBucket(k)" @keydown.enter="selectBucket(k)">
           <div class="bn">{{ name }}</div>
-          <div class="bv">{{ count(k) }}</div>
+          <div class="bv">{{ count(k) }}<small v-if="k === 'completed'"> 项 · {{ data.progressCount }} 条进展</small></div>
           <div class="bt">{{ tip }}</div>
         </div>
       </div>
@@ -97,7 +103,7 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
         </div>
       </section>
 
-      <section class="delivery-card">
+      <section v-if="bucket !== 'completed'" class="delivery-card">
         <h3>未来两周</h3>
         <div class="days">
           <div v-for="d in days" :key="d.valueOf()" class="dc" :class="{ we: d.day() === 0 || d.day() === 6, today: d.isSame(dayjs(), 'day') }">
@@ -115,11 +121,21 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
         </div>
       </section>
 
-      <h3 class="list-title">{{ bucket ? BUCKETS.find((b) => b[0] === bucket)[1] : '我的任务' }} <span class="muted">{{ shown.length }} 项</span></h3>
+      <div v-if="bucket === 'completed'" class="history-switch">
+        <el-radio-group v-model="historyTab" aria-label="个人工作记录">
+          <el-radio-button value="tasks">完成任务 · {{ count('completed') }}</el-radio-button>
+          <el-radio-button value="progress">我的进展 · {{ data.progressCount }}</el-radio-button>
+        </el-radio-group>
+        <span class="muted">{{ showProgress ? '含进行中任务，按提交时间排序。不统计评论、已撤回进展及取消的任务。' : '归档任务和本人已完成测试的任务，每项只计一次。' }}</span>
+      </div>
+      <MyProgress v-if="showProgress" :snapshot="data" @open="open" />
+      <template v-else>
+      <h3 v-if="bucket !== 'completed'" class="list-title">{{ bucket ? BUCKETS.find((b) => b[0] === bucket)[1] : '我的任务' }} <span class="muted">{{ shown.length }} 项</span></h3>
       <el-empty v-if="!shown.length" :description="bucket ? '这里没有任务' : '手上没有任务，可以休息一下'" :image-size="80" />
       <article v-for="t in shown" :key="t.id" class="tc" :class="{ returned: t.returned }" @click="open(t)">
         <div v-if="bucket === 'completed'" class="tc-main">
           <div class="tc-name">{{ codeLabel(t.code) }} · {{ t.name }}</div>
+          <div class="tc-sub">我提交了 {{ t.progress_count }} 条进展<template v-if="t.last_submitted_at"> · 最近提交 {{ full(t.last_submitted_at) }}</template></div>
           <div v-if="t.tested_at" class="tc-sub">已完成 {{ t.rounds }} 轮测试 · 最近一次 {{ full(t.tested_at) }}</div>
           <div v-if="t.archived_at" class="tc-sub">任务已归档 · {{ full(t.archived_at) }}</div>
         </div>
@@ -147,6 +163,7 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
         </div>
         </template>
       </article>
+      </template>
       <template v-if="waiting.length">
         <h3 class="list-title">等待他人 <span class="muted">{{ waiting.length }} 项，已确认完成</span></h3>
         <article v-for="t in waiting" :key="t.id" class="tc slim" @click="open(t)">
@@ -157,7 +174,7 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
         </article>
       </template>
 
-      <section class="delivery-card activity">
+      <section v-if="bucket !== 'completed'" class="delivery-card activity">
         <h3>最近动态</h3>
         <el-empty v-if="!data.activity.length" description="暂无动态" :image-size="60" />
         <div v-for="(x, i) in data.activity" :key="i" class="act" @click="open({ id: x.issue_id })">
@@ -181,6 +198,8 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
 .bucket.purple { color: #7347c9; background: #7347c914; }
 .bucket.success { color: #247347; background: var(--el-color-success-light-9); }
 .bucket.info { color: var(--el-text-color-regular); }
+.history-switch { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 20px 0 14px; }
+.bv small { font-size: 13px; font-weight: 500; }
 .bn { font-size: 13px; font-weight: 600; }
 .bv { font-size: 30px; font-weight: 700; margin: 4px 0; }
 .bt { font-size: 12px; opacity: 0.75; color: var(--el-text-color-secondary); }

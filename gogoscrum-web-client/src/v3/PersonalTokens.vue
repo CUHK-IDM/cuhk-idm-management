@@ -24,6 +24,7 @@ const labels = {
   'design:write': '保存设计草稿',
   'tasks:create': '批量创建任务及用例',
   'files:read': '读取需求附件',
+  'startup:read': '读取 MissGel 百炼启动配置（含密钥）',
   'files:write': '上传附件'
 }
 const states = { active: '有效', expired: '已过期', revoked: '已撤销' }

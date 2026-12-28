@@ -94,7 +94,9 @@ for (const path of ['/outputs', '/output-feed', '/output-feed/reports/1', '/outp
 }
 await expect(dev, root + '/output-summary', undefined, 'GET', 403)
 assert(Array.isArray((await dev.call(root + '/output-feed')).reports))
-assert((await menus(dev)).includes('outputs'))
+assert(!(await menus(dev)).includes('outputs'))
+assert(!(await menus(pm)).includes('outputs'))
+await expect(guest, root + '/my-work/progress', undefined, 'GET', 403)
 assert((await menus(dev)).includes('cases'))
 assert.deepEqual(await guest.call(root+'/case-targets'),[])
 assert((await dev.call(root+'/cases')).every(row=>!('requirement_name' in row)))

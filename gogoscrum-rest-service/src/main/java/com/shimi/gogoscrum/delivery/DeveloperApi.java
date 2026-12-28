@@ -83,6 +83,7 @@ public class DeveloperApi {
         if (g.has("files:read")) caps.add("readAttachment");
       }
       if (g.has("tasks:read")) caps.add("readTask");
+      if (g.has("startup:read") && "MGL".equals(info.get("code"))) caps.add("readBailianStartup");
       if (g.has("progress:write")) caps.add(w.pm() ? "addProgress" : "addProgressAsParticipant");
       if (g.has("files:write") && (caps.contains("saveDraftAsOwner") || g.has("progress:write")))
         caps.add("uploadFile");
@@ -255,6 +256,13 @@ WHERE i.requirement_id=? AND i.project_id=? AND i.type<>'REQUIREMENT'
     return result;
   }
 
+  @GetMapping(P + "/startup/bailian")
+  public BailianStartup.Config bailian(@PathVariable long p) {
+    grant().check(p, "startup:read");
+    access.formal(p);
+    return BailianStartup.read(files, p);
+  }
+
   @GetMapping(R + "/attachments/{fileId}/text")
   public Object attachment(
       @PathVariable long p,
@@ -299,17 +307,15 @@ WHERE i.requirement_id=? AND i.project_id=? AND i.type<>'REQUIREMENT'
     out.put(
         "outputs",
         outputs.rows(p, id).stream()
-            .filter(o -> !"LEGACY".equals(o.get("kind")))
-            .map(
-                o ->
-                    Map.of(
-                        "kind",
-                        o.get("kind"),
-                        "url",
-                        o.get("url"),
-                        "title",
-                        filled(o.get("title")) ? o.get("title") : o.get("kind")))
-            .toList());
+            .filter(o -> o.get("url") != null && !"LEGACY".equals(o.get("kind")))
+            .map(o -> {
+              var result = new LinkedHashMap<String, Object>();
+              result.put("kind", o.get("kind"));
+              result.put("url", o.get("url"));
+              result.put("title", filled(o.get("title")) ? o.get("title") : o.get("kind"));
+              if (o.get("submitted_commit") != null) result.put("commit", o.get("submitted_commit"));
+              return result;
+            }).toList());
     return out;
   }
 
@@ -701,17 +707,24 @@ FROM issue i JOIN issue_group g ON g.id=i.issue_group_id JOIN project pr ON pr.i
           files.attach(p, issue, added);
           var links = new ArrayList<TaskOutputs.Input>();
           for (var item : list(x, "outputs", 10)) {
-            fields(item, "/outputs", "url title kind");
-            String url = text(item, "url", true), kind = text(item, "kind", true);
-            require(Set.of("DEMO", "DOC", "DESIGN", "OTHER").contains(kind), "无效成果类型");
+            fields(item, "/outputs", "url title kind commit");
+            String url = text(item, "url", true), kind = text(item, "kind", false);
             var uri = java.net.URI.create(url);
+            String detected = TaskOutputs.classify(url, kind);
+            require(kind == null || Set.of("DEMO","DOC","DESIGN","OTHER").contains(kind) || kind.equals(detected),
+                "成果类型与链接不符");
+            if ("github.com".equalsIgnoreCase(uri.getHost())) {
+              require("https".equalsIgnoreCase(uri.getScheme()) && uri.getPort() == -1 && uri.getRawQuery() == null,
+                  "请使用不含参数的 GitHub HTTPS 链接");
+              require(!"COMMIT".equals(detected) || GitHubClient.parse(url) != null, "请核对提交链接与 SHA");
+            }
             require(
                 uri.getRawFragment() == null
                     && !Objects.toString(uri.getQuery(), "")
                         .matches(
                             "(?i).*(token|password|secret|signature|credential|api.?key|access.?key|sig)=.*"),
                 "请移除链接中的凭据、签名或片段");
-            links.add(new TaskOutputs.Input(text(item, "title", false), url, kind));
+            links.add(new TaskOutputs.Input(text(item, "title", false), url, detected, item.get("commit")));
           }
           long pid =
               tasks.recordProgress(

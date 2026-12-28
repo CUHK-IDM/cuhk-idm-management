@@ -1,4 +1,4 @@
-import { session, browser, base, web, api, restrict } from './browser.mjs'
+import { session, browser, base, web, api, restrict, drawer, seedTask } from './browser.mjs'
 import assert from 'node:assert/strict'
 assert.equal(process.env.DELIVERY_FIXTURE, 'isolated')
 try {
@@ -33,6 +33,7 @@ try {
     assert(copied.includes(web + '/api/developer/v1/me'))
     assert(copied.includes(web + '/api/developer/v1/projects/' + base.split('/projects/')[1] + (role === 0 ? 'requirements/' : 'tasks/') + code))
     assert(!copied.includes('{BASE}'))
+    if (role === 1) assert(copied.includes('git show') && copied.includes('COMMIT'))
     assert(copied.includes(role === 0 ? 'saveDraft' : 'addProgress'))
     await page.locator('.manual-trigger').click()
     await page.locator('.project-manual .search').getByText('开发者手册').click()
@@ -60,6 +61,23 @@ try {
     await page.context().close()
     console.log('开发者手册、提示词与个人令牌 OK', role)
   }
+  const label = '手动提交' + Date.now()
+  const task = await seedTask(await api(), label)
+  await (await api(1)).call('/tasks/' + task.id + '/progress', {
+    content: label,
+    outputs: [{ url:'https://github.com/example/pending/commit/ab23cde',
+      commit:{message:'修复查询条件', additions:12, deletions:3} }]
+  })
+  const member = await session(1)
+  await member.goto(base + 'my')
+  await member.locator('.bucket').filter({hasText:'已完成'}).last().click()
+  await member.getByText(/我的进展 ·/).click()
+  await member.locator('.submission').filter({hasText:label}).click()
+  const note = drawer(member).locator('.commit').first()
+  await note.getByText('成员提供 · 未经 GitHub 核验').waitFor()
+  assert.match(await note.innerText(), /修复查询条件/)
+  assert.match(await note.innerText(), /[+]12/)
+  console.log('已核对成员提交的 GitHub 摘要、增删行和来源标记')
 } finally {
   await browser.close()
 }
