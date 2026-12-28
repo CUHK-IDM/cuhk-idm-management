@@ -96,7 +96,7 @@ export const defaultPrompt = `1. 界定工作范围
 
 5. 交付说明
 按“改动范围、验收步骤、测试结果、剩余风险、回退办法”汇报。已授权推送时跟踪本次 SHA 对应的 Actions，返回提交链接、短 SHA 和构建状态。如需登记成果，使用任务进展接口提交已推送的提交链接与可公开给项目成员的摘要，在任务详情的工作成果中核对。未推送时明确说明。`
-export function aiText(data = {}, code = '', name = '', description = '') {
+export function aiText(data = {}, code = '', name = '', description = '', autoRelease = false) {
   const prefix = code ? '[' + code + ']' : '[任务编号]'
   const stack = data.services?.map((s) => [s.name, s.version].filter(Boolean).join(' ')).join('、')
   const context = { 技术栈: stack, 搭建说明: data.setup, 验证参考: data.verify, 项目文档: data.guide }
@@ -116,7 +116,9 @@ export function aiText(data = {}, code = '', name = '', description = '') {
     '仅在用户明确授权后提交。首行使用「' +
       prefix +
       ' 动作与可验证结果」，只含一个真实任务号，正文写原因、验证和风险。按文件暂存，排除凭据、个人数据及构建产物。',
-    '仅按授权推送 develop，不得直接推送 main。未经单独授权不得合并 main、发起部署或修改生产数据。main 构建成功不代表上线。production 必须由指定负责人逐次亲自审批，禁止代审。'
+    autoRelease
+      ? 'MissGel 仅提交开发时推送 develop 或功能分支。用户明确要求上线时核对完整变更范围，PR 检查通过后用自己的 Write 权限合并到 main。禁止直接推送 main。main 构建成功后自动触发 MissGel production，无需管理员审批。核对正式站 https://dashboard.missgel.net/ 的 X-MissGel-Revision 和登录页，汇报 PR、Actions 和验证结果。'
+      : '仅按授权推送 develop，不得直接推送 main。未经单独授权不得合并 main、发起部署或修改生产数据。main 构建成功不代表上线。production 必须由指定负责人逐次亲自审批，禁止代审。'
   ]
     .filter(Boolean)
     .join('\n')

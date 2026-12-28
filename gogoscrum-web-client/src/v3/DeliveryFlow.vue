@@ -3,7 +3,11 @@ import { ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import DeveloperPrompts from './DeveloperPrompts.vue'
 import { aiText, defaultPrompt } from './resources'
-const flow = [
+import { useRoute } from 'vue-router'
+import { missgelProduction } from './projectPrompts'
+const route = useRoute()
+const automatic = computed(() => missgelProduction(route.params.projectId))
+const flow = computed(() => [
   [
     '开发与提交',
     [
@@ -13,6 +17,20 @@ const flow = [
       ['自动构建', 'CI 回归、打包与回退测试']
     ]
   ],
+  ...(automatic.value ? [
+    ['合并与构建', [
+      ['提交 PR', '核对全部变更与目标 main'],
+      ['等待检查', '本次 PR 的 CI 通过'],
+      ['成员合并', '使用自己的 Write 权限'],
+      ['构建正式包', '校验 main 最新提交']
+    ]],
+    ['自动上线', [
+      ['触发生产发布', 'MissGel production'],
+      ['校验与切换', '核对版本和包摘要'],
+      ['验证正式站', '登录页、访问控制与版本'],
+      ['确认结果', '切换验证失败自动回退']
+    ]]
+  ] : [
   [
     '合并与备份',
     [
@@ -31,7 +49,8 @@ const flow = [
       ['切换与验证', 'API、双端及健康检查']
     ]
   ]
-]
+  ])
+])
 const props = defineProps({ data: Object, edit: Boolean })
 const emit = defineEmits(['update'])
 const editing = ref(false),
@@ -44,7 +63,7 @@ function apply() {
   emit('update', body.value.trim() === defaultPrompt ? '' : body.value.trim())
   editing.value = false
 }
-const prompt = computed(() => aiText(props.data)),
+const prompt = computed(() => aiText(props.data, '', '', '', automatic.value)),
   fallback = ref(false)
 async function copy() {
   try {
@@ -58,20 +77,25 @@ async function copy() {
 <template>
   <section class="deliveryFlow">
     <div class="line">
-      <h3>Management 标准发布流程</h3>
-      <small>GitHub Actions · 自动构建，人工发布</small>
+      <h3>{{ automatic ? 'MissGel 正式发布流程' : 'Management 标准发布流程' }}</h3>
+      <small>GitHub Actions · {{ automatic ? '合并 main 后自动上线' : '自动构建，人工发布' }}</small>
     </div>
     <div class="path" v-for="([title, items], i) in flow" :key="title">
       <div class="stepLabel">
         <b>0{{ i + 1 }}</b
         >{{ title }}
       </div>
-      <div v-for="([key, note], j) in items" :key="key" class="step" :class="{ manual: i === 2 && j === 1 }">
+      <div v-for="([key, note], j) in items" :key="key" class="step" :class="{ manual: !automatic && i === 2 && j === 1 }">
         <strong>{{ key }}</strong
         ><small>{{ note }}</small>
       </div>
     </div>
-    <div class="guide">
+    <div v-if="automatic" class="guide">
+      <p>提交首行带真实任务编号，如 <code>[MGL-T12] 调整工作台布局</code>。仅推送 develop 会触发检查，正式站保持原版本。</p>
+      <p>有 Write 权限的成员可合并已通过检查的 PR，无需管理员审批。先核对 PR 中的全部改动，再合并到 main。</p>
+      <p>在 GitHub Actions 查看 MissGel production 结果，核对 <a href="https://dashboard.missgel.net/" target="_blank" rel="noopener">正式站</a> 登录页与响应头 X-MissGel-Revision。独立测试站只用于静态预览。</p>
+    </div>
+    <div v-else class="guide">
       <p><strong>提交首行</strong> <code>[MALL-T24] 修复甘特图跨日缩放偏移</code> 使用任务详情中的真实前缀。</p>
       <p>
         开发分支和正式分支的推送及目标为这两个分支的 PR 均会触发检查。失败时先修复重试。只有成功的 main
