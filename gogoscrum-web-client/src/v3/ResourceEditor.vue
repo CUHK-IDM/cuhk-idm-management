@@ -4,7 +4,7 @@ import { ElMessage } from 'element-plus'
 import { makeCard, kinds, field } from './resources'
 import Choice from './ResourceChoice.vue'
 import { names, values, labels } from './resourceOptions'
-const props = defineProps({ item: Object, cards: Array })
+const props = defineProps({ item: Object, cards: Array, initialType: String })
 const emit = defineEmits(['apply', 'close'])
 const input = ref(),
   extra = ref(''),
@@ -22,7 +22,7 @@ function init(card) {
     if (!props.item) f.shared = true
   }
 }
-init(props.item || makeCard())
+init(props.item || makeCard(props.initialType))
 const main = computed(() =>
   input.value.fields.filter(
     (f) => f.value || f.added || !common[input.value.type] || common[input.value.type].includes(f.label)
@@ -43,6 +43,9 @@ function add() {
 function commit() {
   const c = input.value
   if (!c.name.trim()) return ElMessage.warning('请填写资源名称')
+  if (['服务器公网 IP', '项目访问地址'].includes(c.type) && c.state === '已到位' &&
+      !c.fields.some(f => [c.type, '管理后台地址'].includes(f.label) && String(f.value || '').trim()))
+    return ElMessage.warning('请填写' + c.type)
   for (const f of c.fields) {
     const v = String(f.value ?? '').trim()
     if (!v) {
@@ -93,6 +96,8 @@ function commit() {
           ><el-option v-for="s in ['待采购', '采购中', '已到位']" :key="s" :value="s"
         /></el-select>
       </div>
+      <p v-if="input.type === '项目访问地址'" class="hint">填写完整的 HTTP 或 HTTPS 入口。使用个人账号或申请权限，请勿填写密码、令牌或带签名的链接。</p>
+      <p v-if="input.type === '服务器公网 IP'" class="hint">只填写 IPv4 或 IPv6 地址，无需端口。默认仅管理者可见。</p>
       <div class="pair">
         <label v-for="f in more ? input.fields : displayed" :key="f.label"
           >{{ f.label }} {{ f.unit }}
@@ -102,6 +107,7 @@ function commit() {
             value-format="YYYY-MM-DD"
             :editable="false"
             :aria-label="f.label" /><Choice v-else v-model="f.value" :label="f.label" :options="values(f.label, cards)"
+              :placeholder="f.label === '服务器公网 IP' ? '输入公网 IP 后回车' : ['项目访问地址','管理后台地址'].includes(f.label) ? '输入 https:// 地址后回车' : ''"
         /></label>
       </div>
       <div class="line">

@@ -10,7 +10,7 @@ const route = useRoute(),
   selected = ref(''),
   manual = ref(false)
 const repositories = ref([]), repo = ref(''), projectCode = ref(''), scenario = ref('local'), number = ref('')
-const projectText = computed(() => projectPrompts(repo.value, projectCode.value)[scenario.value])
+const projectText = computed(() => projectPrompts(repo.value, projectCode.value, route.params.projectId)[scenario.value])
 const fallback = ref('')
 const target = computed(() => selected.value === 'progress' ? '任务编号' : '需求编号')
 const objectCode = computed(() => number.value.trim().toUpperCase())
@@ -96,6 +96,11 @@ async function copy() {
     </el-select>
     <p v-else>{{ repo || '以本地工作区的 Git 远程地址为准' }}</p>
     <small>{{ scenario === 'local' ? '在 Codex 打开工作区后粘贴，使用本机 Git 权限。' : '仅面向独立测试环境。需先配置测试工作流、访问权限和测试域名。' }}</small>
+    <p v-if="scenario === 'local' && projectCode === 'MGL' && me.can.formal" class="hint">
+      优先复用本机配置。已登录时可从知识库
+      <a :href="'/api/projects/' + route.params.projectId + '/knowledge/startup/bailian'" download="MissGEL.env">下载百炼配置</a>，无需令牌。
+      纯命令行首次导入可在个人设置生成「读取 MissGel 百炼启动配置」令牌。请勿将配置或令牌粘贴到对话。
+    </p>
     <details :key="scenario"><summary>查看完整提示词</summary><pre>{{ projectText }}</pre></details>
   </section>
   <section v-if="current" class="dev-prompts dev-prompts-box">

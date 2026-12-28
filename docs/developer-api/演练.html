@@ -44,7 +44,7 @@ hr{border:0;border-top:1px solid #dce4e8;margin:18px 0}
 </aside>
 <article>
 <div class="line"><h2>外部工具 · 示例调用</h2><button id="verify">校验令牌</button></div>
-<nav><button id="design">录入已有设计</button><button id="plan">批量派单</button><button id="progress">提交非 GitHub 成果</button></nav>
+<nav><button id="design">录入已有设计</button><button id="plan">批量派单</button><button id="progress">提交任务成果</button></nav>
 <strong id="subject"></strong><div class="box" id="work"></div>
 <p class="hint" id="effect"></p>
 <button class="primary" id="send">模拟直接录入</button>
@@ -388,7 +388,7 @@ const sample=JSON.parse($('fixtures').textContent)
 const cases={
  design:['SHOP-12 · 兑换记录按日期筛选','把已有方案录入设计草稿，保留附件。','保存后仍为待设计，评审人和审批流程保持原状。','requirements/SHOP-12?view=design','PUT','requirements/SHOP-12/design/draft',0],
  plan:['SHOP-12 · 已归档 v1','按分工表创建 2 项任务和 4 条用例。\n林澄负责日期校验，贺青测试。叶宁负责前端筛选并自测。','创建成功即派单，正式编号可用于后续代码提交。','requirements/SHOP-12?view=planning','POST','requirements/SHOP-12/tasks/batch',1],
- progress:['SHOP-T13 · 兑换查询增加日期与身份校验','登记接口联调说明，附文档链接。跨月场景待验证。','文档进入原有成果汇总，进展归属令牌本人。不会自动提测或标记完成。','tasks/SHOP-T13','POST','tasks/SHOP-T13/progress',2]
+ progress:['SHOP-T13 · 兑换查询增加日期与身份校验','登记接口联调说明，附文档链接。跨月场景待验证。','文档进入任务工作成果，进展归属令牌本人。不会自动提测或标记完成。','tasks/SHOP-T13','POST','tasks/SHOP-T13/progress',2]
 }
 let mode='design',state='missing',until=0,serial=0
 const user=()=>sample[$('role').value+'.json']

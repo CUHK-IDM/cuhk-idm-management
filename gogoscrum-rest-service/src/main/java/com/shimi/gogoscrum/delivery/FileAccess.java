@@ -30,8 +30,15 @@ public class FileAccess {
             && Files.isRegularFile(file)
             && file.toRealPath().startsWith(base.toRealPath()));
     String[] parts = path.split("/");
-    if (parts.length == 5 && "projects".equals(parts[1])) d.member(Long.parseLong(parts[2]));
-    else allow(parts.length == 3 && parts[1].equals("user_avatar"));
+    if (parts.length == 5 && "projects".equals(parts[1])) {
+      long p = Long.parseLong(parts[2]);
+      String role = d.role(p, d.uid());
+      allow(!role.isEmpty());
+      // A copied direct download URL must not bypass the formal-member check.
+      if ("GUEST".equals(role) && "project_file".equals(parts[3])
+          && parts[4].toLowerCase(Locale.ROOT).endsWith(".env"))
+        allow(!d.any("SELECT 1 FROM project WHERE id=? AND code='MGL'", p));
+    } else allow(parts.length == 3 && parts[1].equals("user_avatar"));
     String type = Files.probeContentType(file);
     if (type == null
         || !type.matches("image/(png|jpeg|gif|webp)|application/pdf|video/mp4|audio/mpeg"))

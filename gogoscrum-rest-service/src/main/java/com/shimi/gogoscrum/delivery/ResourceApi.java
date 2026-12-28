@@ -71,6 +71,32 @@ public class ResourceApi {
     for (var child : n) inspect(child,depth+1);
   }
 
+  // Only validate literals. Never resolve DNS or contact a user-supplied server.
+  static boolean publicIp(String value) {
+    if (value.matches("(?i)[23][0-9a-f]{3}:[0-9a-f:]{1,34}")) {
+      try {
+        return java.net.InetAddress.getByName(value) instanceof java.net.Inet6Address ip
+            && !ip.getHostAddress().startsWith("2001:db8:");
+      } catch (java.net.UnknownHostException invalid) { return false; }
+    }
+    if (!value.matches("(?:0|[1-9][0-9]{0,2})(?:[.](?:0|[1-9][0-9]{0,2})){3}")) return false;
+    int[] n = Arrays.stream(value.split("[.]")).mapToInt(Integer::parseInt).toArray();
+    int a = n[0], b = n[1], c = n[2];
+    return a > 0 && a < 224 && a != 10 && a != 127 && b <= 255 && c <= 255 && n[3] <= 255
+        && !(a == 100 && b >= 64 && b <= 127) && !(a == 169 && b == 254)
+        && !(a == 172 && b >= 16 && b <= 31) && !(a == 192 && (b == 168 || b == 0 && (c == 0 || c == 2)))
+        && !(a == 198 && (b == 18 || b == 19 || b == 51 && c == 100)) && !(a == 203 && b == 0 && c == 113);
+  }
+
+  static boolean address(String value) {
+    try {
+      var uri = java.net.URI.create(value);
+      return ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+          && uri.getHost() != null && uri.getUserInfo() == null && uri.getRawQuery() == null
+          && uri.getRawFragment() == null && uri.getPort() != 0 && uri.getPort() <= 65535;
+    } catch (IllegalArgumentException invalid) { return false; }
+  }
+
   private static void validate(JsonNode data) {
     require(data!=null && data.isObject() && data.path("cards").isArray() && data.path("services").isArray(),"资料结构无效");
     require(data.path("cards").size()<=150 && data.path("services").size()<=60 && data.toString().length()<=350000,"资源资料过大");
@@ -93,7 +119,18 @@ public class ResourceApi {
           && !c.path("name").asText("").isBlank() && c.path("fields").isArray() && c.path("fields").size()<=80,"请核对资源名称、编号和字段");
       require(Set.of("必需","可选","待确认","不需要").contains(c.path("need").asText())
           && Set.of("待采购","采购中","已到位").contains(c.path("state").asText()),"请核对到位状态");
-      for (var f : c.path("fields")) require(!f.path("label").asText("").isBlank(),"字段名称不能为空");
+      for (var f : c.path("fields")) {
+        String label = f.path("label").asText("").strip();
+        require(!label.isEmpty(),"字段名称不能为空");
+        require(!label.matches("(?i).*(密码|口令|密钥|私钥|password|passwd|token|secret|api[_ -]?key).*"),"请勿登记账号密码或密钥");
+        for (String key : List.of("actual","goal")) {
+          String value = f.path(key).asText("").strip();
+          if (value.isEmpty()) continue;
+          if ("服务器公网 IP".equals(label)) require(publicIp(value),"请填写有效的公网 IPv4 或 IPv6 地址");
+          if (Set.of("项目访问地址","管理后台地址").contains(label))
+            require(address(value),"请填写完整的 HTTP 或 HTTPS 地址，不含凭据、参数或片段");
+        }
+      }
     }
     for (var s : data.path("services")) require(!s.path("name").asText("").isBlank(),"服务名称不能为空");
   }

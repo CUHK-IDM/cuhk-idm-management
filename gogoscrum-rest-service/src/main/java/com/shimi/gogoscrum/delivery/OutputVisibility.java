@@ -55,6 +55,8 @@ public class OutputVisibility {
   public List<Map<String,Object>> filter(long project, List<Map<String,Object>> rows) {
     for (var row : rows) {
       if (!visible(project,row.get("url"))) redact(row);
+      else if (row.get("submitted_commit") != null)
+        row.put("submitted_commit", TaskApi.parse(row.get("submitted_commit")));
     }
     return rows;
   }

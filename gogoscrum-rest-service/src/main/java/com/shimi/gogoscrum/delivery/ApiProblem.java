@@ -26,7 +26,7 @@ class ApiProblem extends RuntimeException {
   }
 }
 
-@RestControllerAdvice(assignableTypes = DeveloperApi.class)
+@RestControllerAdvice(assignableTypes = {DeveloperApi.class, BailianStartup.class})
 @Order(-100)
 class DeveloperErrors {
   @ExceptionHandler(ApiProblem.class)

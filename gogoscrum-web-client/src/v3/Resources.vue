@@ -27,6 +27,7 @@ const draft = ref(empty()),
   snap = ref(null),
   baseline = ref(''),
   editor = ref(false),
+  initialType = ref(),
   item = ref(null)
 const edit = computed(() => !!snap.value?.editable && !!me.value.can.manageSettings && !member.value)
 const view = computed(() => member.value || draft.value)
@@ -42,6 +43,12 @@ const checklist = computed(() => procurement(cards.value))
 const info = (c) =>
   c.fields.filter((f) => (f.actual || f.goal) && !['可用 GiB', '使用率 %', '健康检查'].includes(f.label))
 function link(c, f) {
+  if (c.state === '已到位' && ['项目访问地址','管理后台地址'].includes(f.label)) {
+    try {
+      const url = new URL(f.actual)
+      if (/^https?:$/.test(url.protocol) && !url.username && !url.password && !url.search && !url.hash) return url.href
+    } catch { return }
+  }
   if (c.type !== '域名' || c.state !== '已到位' || !['域名', '成员端', '管理端'].includes(f.label)) return
   const domain = c.fields.find((x) => x.label === '域名')?.actual
   const path = f.label === '域名' ? '/' : f.actual
@@ -129,7 +136,8 @@ async function switchEnv(x) {
     await router.replace({ query: { ...route.query, env: x } })
   }
 }
-function open(c) {
+function open(c, type) {
+  initialType.value = type
   item.value = c
   editor.value = true
 }
@@ -251,7 +259,11 @@ const install = [
         <template v-else-if="tab === tabs[0]">
           <div class="line sectionHead">
             <h3>{{ host && host.state !== '已到位' ? '推荐配置' : '资源配置' }}</h3>
-            <el-button v-if="edit" link type="primary" @click="open(null)">＋ 登记资源</el-button>
+            <div v-if="edit" class="actions">
+              <el-button v-for="type in ['服务器公网 IP', '项目访问地址']" :key="type" link type="primary"
+                @click="open(null, type)">＋ {{ type }}</el-button>
+              <el-button link type="primary" @click="open(null)">＋ 登记资源</el-button>
+            </div>
           </div>
           <div class="cards" v-if="cards.length">
             <article v-for="c in cards" :key="c.id" class="box" :class="{ decision: c.type === '主机' }">
@@ -261,6 +273,8 @@ const install = [
                     ><component
                       :is="
                         {
+                          '服务器公网 IP': 'Connection',
+                          项目访问地址: 'Link',
                           主机: 'Monitor',
                           域名: 'Link',
                           静态资源: 'FolderOpened',
@@ -346,7 +360,7 @@ const install = [
             ><el-button type="primary" @click="updateTech">确定</el-button></template
           ></el-dialog
         >
-        <ResourceEditor v-if="editor && edit" :item="item" :cards="cards" @apply="apply" @close="editor = false" />
+        <ResourceEditor v-if="editor && edit" :item="item" :initial-type="initialType" :cards="cards" @apply="apply" @close="editor = false" />
         <el-dialog v-model="history" title="最近 30 个版本" width="min(600px,95vw)">
           <div class="line" v-for="x in snap.history" :key="x.revision">
             #{{ x.revision }}　{{ Number(x.published) ? '公示' : '草稿' }}　{{ String(x.created_at).slice(0, 19)

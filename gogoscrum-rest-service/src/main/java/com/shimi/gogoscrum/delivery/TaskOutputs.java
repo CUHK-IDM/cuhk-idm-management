@@ -3,6 +3,7 @@ package com.shimi.gogoscrum.delivery;
 import static com.shimi.gogoscrum.delivery.Delivery.*;
 import static com.shimi.gogoscrum.delivery.TaskFlow.text;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.net.URI;
 import java.util.*;
 import org.springframework.stereotype.Service;
@@ -16,7 +17,25 @@ public class TaskOutputs {
     this.visibility = visibility;
   }
 
-  public record Input(String title, String url, String kind) {}
+  public record Input(String title, String url, String kind, JsonNode commit) {
+    public Input(String title, String url, String kind) { this(title, url, kind, null); }
+  }
+
+  // Only a project-visible note. Never use these fields for attribution or GitHub authorization.
+  static String submission(JsonNode note, GitHubClient.Link link) {
+    if (note == null) return null;
+    require(link != null && note.isObject(), "仅 GitHub 提交链接可附提交概览");
+    note.fieldNames().forEachRemaining(k -> require(
+        Set.of("message","additions","deletions").contains(k), "提交概览包含不支持的字段"));
+    var msg = note.path("message");
+    require(msg.isTextual() && !msg.asText().isBlank() && msg.asText().length() <= 500, "请填写 1 至 500 字的提交摘要");
+    require(note.has("additions") == note.has("deletions"), "请同时提供新增及删除行数");
+    for (String k : List.of("additions", "deletions")) {
+      var v = note.path(k);
+      require(!note.has(k) || v.isIntegralNumber() && v.canConvertToInt() && v.asInt() >= 0, "行数必须为非负整数");
+    }
+    return note.toString();
+  }
 
   static String classify(String url, String kind) {
     URI uri;
@@ -47,6 +66,7 @@ public class TaskOutputs {
     String title = text(in.title(), 120, "成果名称", false);
     String kind = legacy && !url.contains(":") ? "LEGACY" : classify(url, in.kind());
     var commit = GitHubClient.parse(url);
+    String submitted = submission(in.commit(), commit);
     if (commit != null) {
       var ids = d.db.queryForList("""
           SELECT o.id FROM task_output o LEFT JOIN issue_progress x ON x.id=o.progress_id
@@ -67,10 +87,10 @@ public class TaskOutputs {
       return existing.getFirst();
     }
     d.db.update("""
-        INSERT INTO task_output(project_id,issue_id,progress_id,author_id,kind,title,url,github_repo,github_ref)
-        VALUES(?,?,?,?,?,?,?,?,?)
+        INSERT INTO task_output(project_id,issue_id,progress_id,author_id,kind,title,url,github_repo,github_ref,submitted_commit)
+        VALUES(?,?,?,?,?,?,?,?,?,?)
         """, p,task,progress,d.uid(),kind,title,url,
-        commit == null ? null : commit.repo(), commit == null ? null : commit.ref());
+        commit == null ? null : commit.repo(), commit == null ? null : commit.ref(), submitted);
     return d.db.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
   }
 

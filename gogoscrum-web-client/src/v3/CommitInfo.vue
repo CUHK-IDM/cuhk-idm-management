@@ -5,14 +5,17 @@ import { full } from './display'
 const props = defineProps({ row: Object })
 const commits = inject(githubContext, null)
 const entry = computed(() => commits?.value[props.row.id])
-const info = computed(() => entry.value?.commit)
+const submitted = computed(() => props.row.submitted_commit)
+const manual = computed(() => !entry.value?.commit && (submitted.value || entry.value?.state === 'UNBOUND'))
+const info = computed(() => entry.value?.commit || submitted.value || (manual.value ? { message: props.row.title } : null))
+const refName = computed(() => info.value?.sha || new URL(props.row.url).pathname.split('/')[4])
 const repo = computed(() => new URL(props.row.url).pathname.split('/').slice(1, 3).join('/'))
 const retryTime = computed(() => {
   const seconds = Number(entry.value?.retryAfter)
   return seconds >= 60 ? full(Date.now() + seconds * 1000) : ''
 })
 const status = {
-  UNBOUND: '关联仓库后可自动补全提交信息',
+  UNBOUND: '仅登记链接 · 未授权读取 GitHub 概览',
   PENDING: '正在补全提交信息…',
   LIMIT: 'GitHub 请求达到限额',
   MISSING: '未找到提交或没有读取权限',
@@ -25,18 +28,19 @@ const status = {
   <div class="commit" v-if="info">
     <div class="head">
       <a
-        :href="'https://github.com/' + repo + '/commit/' + info.sha"
+        :href="'https://github.com/' + repo + '/commit/' + refName"
         target="_blank"
         rel="noopener noreferrer"
-        :title="info.sha">
-        {{ repo }} <code>{{ info.sha.slice(0, 8) }}</code> ↗
+        :title="refName">
+        {{ repo }} <code>{{ refName.slice(0, 8) }}</code> ↗
       </a>
       <span v-if="info.additions != null" class="stats"
         ><b>+{{ info.additions }}</b> <b>−{{ info.deletions }}</b></span
       >
     </div>
-    <div class="subject">{{ info.message || '无提交说明' }}</div>
-    <div class="by">
+    <div class="subject">{{ info.message || (manual ? '已登记链接，未提供提交摘要' : '无提交说明') }}</div>
+    <div v-if="manual" class="by">成员提供 · 未经 GitHub 核验</div>
+    <div v-else class="by">
       代码作者 {{ info.author || info.login || '未提供'
       }}<template v-if="info.login && info.login !== info.author"> (@{{ info.login }})</template
       ><template v-if="info.date"> · {{ full(info.date) }}</template>

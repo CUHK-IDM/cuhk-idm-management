@@ -1,4 +1,6 @@
 export const kinds = {
+  '服务器公网 IP': '服务器公网 IP',
+  项目访问地址: '项目访问地址,管理后台地址,访问方式,账号获取方式',
   主机: '云厂商,地域与可用区,实例规格,数量,vCPU,内存 GiB,操作系统,架构,独享或共享,项目配额,系统盘 GiB',
   数据盘: '容量 GiB,磁盘类型,挂载用途,可用 GiB,使用率 %,IOPS,吞吐量',
   公网: '出网 Mbps,计费方式,流量包,入口与代理,负载均衡',
@@ -54,7 +56,7 @@ export function makeCard(type = '主机') {
     state: '待采购',
 
     source: '新购',
-    visible: true,
+    visible: type !== '服务器公网 IP',
     fields: kinds[type].split(',').map((x) => field(x))
   }
 }
@@ -93,7 +95,7 @@ export const defaultPrompt = `1. 界定工作范围
 从仓库脚本及 CI 工作流确认命令和运行版本，仅使用隔离测试数据。依次验证正常路径、空数据、无权限、重复操作和失败恢复。前端检查桌面与手机布局、刷新后持久化，后端检查接口校验及并发。运行受影响的测试和构建，核对 git diff --check 与待提交文件。记录命令、结果和未通过原因，不伪造通过记录。
 
 5. 交付说明
-按“改动范围、验收步骤、测试结果、剩余风险、回退办法”汇报。已授权推送时跟踪本次 SHA 对应的 Actions，返回提交链接、短 SHA 和构建状态。核对成果汇总中的任务关联，未关联则提示在提交认领中处理。未推送时明确说明。`
+按“改动范围、验收步骤、测试结果、剩余风险、回退办法”汇报。已授权推送时跟踪本次 SHA 对应的 Actions，返回提交链接、短 SHA 和构建状态。如需登记成果，使用任务进展接口提交已推送的提交链接与可公开给项目成员的摘要，在任务详情的工作成果中核对。未推送时明确说明。`
 export function aiText(data = {}, code = '', name = '', description = '') {
   const prefix = code ? '[' + code + ']' : '[任务编号]'
   const stack = data.services?.map((s) => [s.name, s.version].filter(Boolean).join(' ')).join('、')

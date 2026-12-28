@@ -47,6 +47,21 @@ await dev.call(url + '?draft=true', undefined, 'GET', 403)
 await dev.call(url, draft, 'PUT', 403)
 await dev.call(url + '/preview', draft, 'POST', 403)
 await pm.call(url, { ...draft, data: { ...data, setup: 'token=not-allowed' } }, 'PUT', 422)
+const accessCard = (label, value, visible = true) => ({
+  id: 'access' + (visible ? 'Open' : 'Hidden'), type: label, name: label, state: '已到位',
+  need: '必需', visible, fields: [{ label, actual: value, shared: true }]
+})
+const checkCards = (cards, status = 200) =>
+  pm.call(url + '/preview', { data: { ...data, cards } }, 'POST', status)
+for (const url of ['https://x:y@site.org', 'https://site.org/?token=abc', 'javascript:alert(1)', 'app.example.com'])
+  await checkCards([accessCard('项目访问地址', url)], 422)
+for (const ip of ['127.0.0.1','10.0.0.1','192.168.1.1','::1','300.1.2.3','1.2.3.4:80'])
+  await checkCards([accessCard('服务器公网 IP',ip)], 422)
+await checkCards([accessCard('测试密码','forbidden')],422)
+const projected = await checkCards([accessCard('项目访问地址','https://app.example.org/login'),accessCard('服务器公网 IP','1.1.1.1',false)])
+assert.equal(projected.cards.length,1)
+assert.equal(projected.cards[0].fields[0].actual,'https://app.example.org/login')
+await checkCards([accessCard('服务器公网 IP','2606:4700:4700::1111')])
 const saved = await pm.call(url, draft, 'PUT')
 assert.equal(Number(saved.revision), revision + 1)
 assert.deepEqual((await dev.call(url)).data, before.data)

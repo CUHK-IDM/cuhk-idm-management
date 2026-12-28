@@ -414,7 +414,7 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
     m.put("links", links instanceof List<?> list
         ? list.stream().filter(link -> outputs.visibility.visible(project,link)).toList() : List.of());
     m.put("outputs", outputs.visibility.filter(project, Access.out(d.db.queryForList(
-        "SELECT o.id,o.url,o.title,o.kind,o.author_id,u.nickname author_name FROM round_output ro"
+        "SELECT o.id,o.url,o.title,o.kind,o.submitted_commit,o.author_id,u.nickname author_name FROM round_output ro"
         + " JOIN task_output o ON o.id=ro.output_id LEFT JOIN user u ON u.id=o.author_id WHERE ro.round_id=? AND o.project_id=? AND o.issue_id=? ORDER BY o.id", x.get("id"),project,x.get("issue_id")))));
     m.put("case_snapshot", parse(x.get("case_snapshot")));
     m.put("files", f.fileRows("issue_round_file", "round_id", x.get("id")));

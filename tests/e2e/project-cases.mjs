@@ -113,10 +113,9 @@ try {
   await devPage.goto(base+'my')
   await devPage.locator('.bucket').filter({hasText:'已完成'}).last().click()
   await devPage.locator('.tc').filter({hasText:mine.name}).waitFor()
-  await devPage.getByRole('button',{name:'我的成果'}).click()
-  await devPage.getByPlaceholder('任务、节点').fill(mine.name)
-  await devPage.getByText('第 1 轮测试报告').click()
-  await devPage.locator('.test-report').getByText(/自测成功/).waitFor()
+  await devPage.locator('.tc').filter({ hasText: mine.name }).click()
+  await drawer(devPage).getByRole('tab',{name:'测试记录'}).click()
+  await drawer(devPage).getByText(/自测成功/).first().waitFor()
   console.log('已完成去重、自测、归档权限、报告正文、日程和慢请求 OK')
   console.log('用例单独菜单、零用例任务新增、抽屉定位、越权拒绝与测试中补充 OK')
 } finally {

@@ -31,7 +31,7 @@ public class MemberApi {
     if (a.seesRequirements(w)) menus.add("requirements");
     menus.add("tasks");
     menus.add("cases");
-    if (w.formal() || w.admin()) menus.add("outputs");
+    // 成果继续登记，暂时不展示独立汇总页。
     menus.add("discussions");
     if (w.formal() || w.admin()) menus.add("resources");
     menus.add("knowledge");

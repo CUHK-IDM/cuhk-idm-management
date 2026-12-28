@@ -15,7 +15,6 @@ const ALL = {
   requirements: ['需求', 'Box', 'requirements'],
   tasks: ['任务', 'Tickets', 'tasks'],
   cases: ['测试用例', 'List', 'cases'],
-  outputs: ['成果汇总', 'Collection', 'outputs'],
   discussions: ['讨论区', 'ChatDotRound', 'discussions'],
   resources: ['项目资源', 'Monitor', 'resources'],
   knowledge: ['知识库', 'Reading', 'knowledge'],

@@ -495,6 +495,25 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
 
   // ---------- 我的任务 ----------
 
+  private static final String MY_PROGRESS = """
+      FROM issue_progress h JOIN issue t ON t.project_id=h.project_id AND t.id=h.issue_id
+      WHERE h.project_id=? AND h.author_id=? AND h.kind='PROGRESS' AND h.withdrawn_at IS NULL
+        AND t.type<>'REQUIREMENT' AND COALESCE(t.sub_status,'')<>'CANCELLED'
+      """;
+
+  @GetMapping("/projects/{p}/my-work/progress")
+  public List<Map<String,Object>> myProgress(@PathVariable long p, @RequestParam(defaultValue="1") int page) {
+    var w = a.formal(p);
+    require(page >= 1 && page <= 1000000, "页码无效");
+    return Access.out(d.db.queryForList("""
+        SELECT h.id,h.issue_id,CONCAT((SELECT code FROM project WHERE id=h.project_id),'-',t.code) code,
+          t.name,h.created_at,LEFT(h.content,500) content,
+          (SELECT COUNT(*) FROM task_output o WHERE o.project_id=h.project_id AND o.issue_id=h.issue_id
+            AND o.progress_id=h.id AND o.author_id=h.author_id) output_count,
+          (SELECT COUNT(*) FROM issue_progress_file f WHERE f.progress_id=h.id) file_count
+        """ + MY_PROGRESS + " ORDER BY h.created_at DESC,h.id DESC LIMIT 20 OFFSET ?",p,w.user(),(page-1)*20));
+  }
+
   @GetMapping("/projects/{p}/my-work")
   public Map<String, Object> myWork(@PathVariable long p) {
     var w = a.read(p);
@@ -544,10 +563,12 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
             .thenComparing(m -> TaskApi.time(m.get("due_time")), Comparator.nullsLast(Comparator.naturalOrder())));
     var o = new LinkedHashMap<String, Object>();
     o.put("tasks", out);
+    o.put("progressCount", d.db.queryForObject("SELECT COUNT(*) " + MY_PROGRESS, Integer.class, p,u));
     // 每项任务只计一次，测试完成以本人执行且本轮已出结论为准。
     o.put("completed", Access.out(d.db.queryForList("""
         SELECT t.id,CONCAT(p.code,'-',t.code) code,t.name,
           IF(g.stage='DONE',t.archived_at,NULL) archived_at,x.tested_at,x.rounds,
+          COALESCE(h.progress_count,0) progress_count,h.last_submitted_at,
           GREATEST(COALESCE(x.tested_at,t.archived_at),COALESCE(t.archived_at,x.tested_at)) completed_at
         FROM issue t JOIN project p ON p.id=t.project_id JOIN issue_group g ON g.id=t.issue_group_id
         LEFT JOIN (
@@ -556,11 +577,16 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
           WHERE r.project_id=? AND cr.tester_id=? AND r.concluded_at IS NOT NULL
           GROUP BY r.issue_id
         ) x ON x.issue_id=t.id
+        LEFT JOIN (
+          SELECT issue_id,COUNT(*) progress_count,MAX(created_at) last_submitted_at
+          FROM issue_progress WHERE project_id=? AND author_id=? AND kind='PROGRESS' AND withdrawn_at IS NULL
+          GROUP BY issue_id
+        ) h ON h.issue_id=t.id
         WHERE t.project_id=? AND t.type<>'REQUIREMENT' AND COALESCE(t.sub_status,'')<>'CANCELLED'
           AND (x.tested_at IS NOT NULL OR (g.stage='DONE' AND (t.owner_id=? OR EXISTS(
             SELECT 1 FROM issue_collaborator c WHERE c.issue_id=t.id AND c.user_id=?))))
         ORDER BY completed_at DESC,t.id DESC
-        """,p,u,p,u,u)));
+        """,p,u,p,u,p,u,u)));
     if (w.pm() || w.product() || !w.restricted() && w.formal()) {
       o.put(
           "requirements",
