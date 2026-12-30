@@ -1,0 +1,21 @@
+[Unit]
+Description=Restore missing Docker bridge gateways for Management
+After=cloud-final.service docker.service network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+RuntimeDirectory=management-network-restore
+RuntimeDirectoryMode=0700
+Environment=DOCKER_CONFIG=/run/management-network-restore
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/management-network-restore --apply
+TimeoutStartSec=60
+Restart=on-failure
+RestartSec=20
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+CapabilityBoundingSet=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6

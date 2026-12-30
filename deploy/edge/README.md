@@ -39,4 +39,29 @@ bash deploy/edge/package.sh
 
 ## 更新和恢复
 
+### 开机检查 Management 网桥
+
+云主机初始化曾清空 Docker 网桥的 IPv4 地址，使反向代理无法访问 API。首次在宿主机以 root 从仓库根目录安装以下文件，应用发布不需要重复安装。
+
+```bash
+install -m 0755 deploy/edge/restore_network.py /usr/local/sbin/management-network-restore
+install -m 0644 deploy/edge/management-network-restore.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now management-network-restore.timer
+```
+
+计时器每次开机触发一次，在开机约 90 秒且 cloud-final、Docker 等启动任务结束后检查。失败后每 20 秒重试，5 分钟内最多启动 4 次。只从 `cuhkidm-management` 的 `edge` 和 `private` 网络读取网关，补齐缺失的地址。遇到网络标识或路由冲突会停止，不清空网卡、不重启容器。
+
+```bash
+systemctl is-enabled management-network-restore.timer
+journalctl -u management-network-restore.service -b --no-pager
+management-network-restore                  # 只检查。0 正常，2 缺地址，1 检查失败
+systemctl start management-network-restore.service   # 需要补地址时手动执行
+curl -fsS --max-time 8 https://management.cuhkidm.com/api/health
+```
+
+可用 `systemctl disable --now management-network-restore.timer` 取消后续开机检查，保留现有网络配置。
+
+### 应用版本恢复
+
 推送 GitHub 不会自动发布。切换前备份数据库、附件、配置和当前版本号，确保私密备份可恢复。升级与回退按 [Actions 手册](ACTIONS.md) 的双实例切换流程执行。若涉及不兼容的迁移，暂停写入，配套恢复原数据库与附件。不要对生产项目执行带删除卷参数的 Compose 命令。
