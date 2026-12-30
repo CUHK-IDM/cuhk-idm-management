@@ -5,7 +5,7 @@
         <div class="logo-container hidden-xs-only">
           <img src="/idm-lab.svg" class="logo idm-logo" alt="IDM · Intelligent Decision-Making Laboratory" />
         </div>
-        <el-dropdown trigger="click" @command="projectChanged" placement="bottom-start">
+        <el-dropdown trigger="click" @command="projectChanged" @visible-change="loadProjects" placement="bottom-start">
           <span class="select-project selector flex">
             <Avatar
               v-if="currentProject.name"
@@ -27,6 +27,7 @@
                   {{ $t('baseLayout.header.newProject') }}
                 </div>
               </el-dropdown-item>
+              <el-dropdown-item v-if="loadingProjects" disabled><el-icon class="is-loading"><Loading /></el-icon></el-dropdown-item>
               <el-dropdown-item v-for="projectItem in projects" :key="projectItem.id" :command="projectItem.id">
                 <div
                   :class="`project-option-wrapper ${
@@ -146,7 +147,8 @@
 </template>
 
 <script>
-import { projectApi } from '@/api/project.js'
+import { projectApi, takeProjectEntry } from '@/api/project.js'
+import { enterProjectIdentity } from '@/v3/core'
 import { userApi } from '@/api/user.js'
 import utils from '@/utils/util'
 import ProjectEdit from '@/components/project/ProjectEdit.vue'
@@ -204,6 +206,8 @@ export default {
       boardInFullscreen: false,
       loading: false,
       loaded: false,
+      loadingProjects: false,
+      projectRequest: 0,
       editingIssue: {},
       issueFinderVisible: false,
       darkMode: this.$store.get('darkMode') || false,
@@ -228,7 +232,10 @@ export default {
       utils.changeMetaForI18n()
     }
 
-    this.loadProjects()
+    if (this.projectId) this.selectProject(this.projectId)
+  },
+  beforeUnmount() {
+    this.projectRequest++
   },
   mounted() {
     let that = this
@@ -272,54 +279,40 @@ export default {
     languageChanged(lang) {
       this.lang = lang
     },
-    loadProjects() {
-      this.loading = true
-
-      projectApi.search({ archived: false, pageSize: 100 }).then((res) => {
-        this.projects = res.data.results
+    async loadProjects(visible) {
+      if (!visible || this.loaded || this.loadingProjects) return
+      this.loadingProjects = true
+      try {
+        const { data } = await projectApi.search({ archived: false, pageSize: 100 }, { timeout: 10000 })
+        this.projects = data.results
         this.loaded = true
-
-        if (this.projectId) {
-          this.selectProject(this.projectId).then((res) => {
-            if (this.currentProject?.sprints?.some(s=>s.id===this.sprintId&&!s.backlog)) {
-              this.selectSprint(this.sprintId)
-            }
-          })
-        } else {
-          this.loading = false
-        }
-      })
+      } catch {
+        // 请求失败时再次展开可重试。
+      } finally {
+        this.loadingProjects = false
+      }
     },
-    selectProject(projectId) {
+    async selectProject(projectId) {
+      const request = ++this.projectRequest
       this.projectId = projectId
+      this.currentProject = {}
       this.loading = true
-
-      return new Promise((resolve, reject) => {
-        projectApi
-          .getById(projectId)
-          .then((res) => {
-            let project = res.data
-
-            if(this.$route.params.projectId!==project.id){resolve();return}
-            this.currentProject = project
-
-            this.caclSprintsStatus()
-            this.caclProjectMemberRole()
-
-            // Cache project in store
-            this.$store.set('project', this.currentProject)
-            console.log('project loaded and cached in store', this.currentProject)
-
-            resolve(project)
-          })
-          .catch((err) => {
-            console.log(err)
-            reject(err)
-          })
-          .finally(() => {
-            this.loading = false
-          })
-      })
+      // 每次进入都重新确认权限，与项目详情并行。页面组件共享同一请求。
+      enterProjectIdentity(projectId).catch(() => {})
+      try {
+        const project = takeProjectEntry(this.currentUser.id, projectId)
+          ?? (await projectApi.getById(projectId, { timeout: 10000 })).data
+        if (request !== this.projectRequest || this.$route.params.projectId !== String(project.id)) return
+        this.currentProject = project
+        this.caclSprintsStatus()
+        this.caclProjectMemberRole()
+        this.$store.set('project', this.currentProject)
+        if (project.sprints?.some(s => s.id === this.sprintId && !s.backlog)) this.selectSprint(this.sprintId)
+      } catch (err) {
+        if (request === this.projectRequest && err?.status !== 401) this.$router.replace({ name: 'MyProjects' })
+      } finally {
+        if (request === this.projectRequest) this.loading = false
+      }
     },
     selectSprint(sprintId) {
       this.sprintId = sprintId
@@ -375,6 +368,8 @@ export default {
       this.$store.set(key, this.sprintId)
     },
     resetCurrentProject() {
+      this.projectRequest++
+      this.loading = false
       this.projectId = null
       this.currentProject = {}
     },
@@ -403,7 +398,7 @@ export default {
     caclProjectMemberRole() {
       if (this.currentProject && this.currentProject.projectMembers) {
         let projectMember = this.currentProject.projectMembers.find((member) => member.user.id == this.currentUser.id)
-        if (['OWNER','MANAGER','DEVELOPER'].includes(projectMember.role)) {
+        if (['OWNER','MANAGER','DEVELOPER'].includes(projectMember?.role)) {
           this.currentProject.isDeveloper = true
         } else {
           this.currentProject.isDeveloper = false

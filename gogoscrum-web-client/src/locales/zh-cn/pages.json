@@ -139,7 +139,13 @@
     "msg": {
       "missingUsername": "请输入用户名",
       "missingPassword": "请输入密码",
-      "badCrendential": "用户名或者密码错误"
+      "badCrendential": "用户名或者密码错误",
+      "checkTimeout": "登录前校验超时，尚未提交密码。请稍后重试。",
+      "loginTimeout": "登录请求超时，请稍后重试。",
+      "unavailable": "暂时无法连接登录服务，请检查网络或稍后重试。",
+      "expired": "登录校验已失效，请重新点击登录。",
+      "loginFailed": "登录未成功，请稍后重试。",
+      "passwordUpdated": "密码已修改，请使用新密码重新登录。"
     },
     "loginWithWeChart": "微信扫一扫登录"
   },

@@ -32,8 +32,8 @@ onMounted(() => {
     setHtmlLang()
   })
 
-  // Initialize the csrf token for login and registration
-  userApi.csrf()
+  // 登录页自行初始化，避免首次访问时两个无 Cookie 的请求同时创建会话。
+  if (window.location.pathname !== '/login') userApi.csrf().catch(() => {})
 })
 
 const setHtmlLang = (): void => {

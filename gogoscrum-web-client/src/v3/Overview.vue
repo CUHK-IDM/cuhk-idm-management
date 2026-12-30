@@ -33,10 +33,13 @@ let eventToOpen=route.query.event
 async function load() {
   loading.value = true
   try {
-    o.value = await api.get('/projects/' + p + '/overview', { sprintId: sprintId.value || undefined })
-    if (!sprintId.value) sprintId.value = o.value.sprintId || ''
+    const overview = api.get('/projects/' + p + '/overview', { sprintId: sprintId.value || undefined })
     const [schedule,chronicle,summary]=await Promise.all([
-      api.get('/projects/' + p + '/timeline', { sprintId: sprintId.value || undefined, teamId: teamId.value || undefined }),
+      overview.then(result => {
+        o.value = result
+        if (!sprintId.value) sprintId.value = result.sprintId || ''
+        return api.get('/projects/' + p + '/timeline', { sprintId: sprintId.value || undefined, teamId: teamId.value || undefined })
+      }),
       api.get(root),api.get('/projects/'+p+'/resources/prod').catch(()=>null)
     ])
     resources.value=summary?progress(summary.data?.cards):null

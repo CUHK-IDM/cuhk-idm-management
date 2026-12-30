@@ -56,6 +56,10 @@ axios.interceptors.response.use(
     return res
   },
   (err) => {
+    if (err.config?.session != null && err.config.session !== session) return Promise.reject(err.response || err)
+    // 登录页显示持久的行内错误，无需重复弹窗。保留超时和网络错误码。
+    if (window.location.pathname === '/login' && ['/api/login', '/api/csrf', '/api/settings/signup'].includes(err.config?.url))
+      return Promise.reject(err.response || err)
     if (err.response?.status === 401 && expiredSession(err.config)) return Promise.reject(err.response)
     console.error('Request failed', err.response?.status)
     let msgType = null

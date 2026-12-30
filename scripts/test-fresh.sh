@@ -50,7 +50,7 @@ if [[ ${BROWSER_TEST:-0} == 1 ]]; then
     waiturl "http://127.0.0.1:$port/"
     kill -0 "$!"
   done
-  for test in first-login smoke v3 sync permissions discussions project-cases knowledge resources work-setup developer; do node "$ROOT/tests/e2e/$test.mjs"; done
+  for test in first-login login-timeout login-entry smoke v3 task-timeline sync permissions discussions project-cases knowledge resources work-setup developer; do node "$ROOT/tests/e2e/$test.mjs"; done
   if [[ -z "${INTEGRATION_TESTS:-}" || " $INTEGRATION_TESTS " == *" integration/bailian "* ]]; then
     node "$ROOT/tests/e2e/bailian.mjs"
   fi

@@ -160,17 +160,17 @@ const afterLogin = (user) => {
 
   if (lastUrl && lastUrl.indexOf('login') === -1) {
     localStorage.removeItem('lastUrl')
-    router.push({ path: lastUrl })
+    return router.push({ path: lastUrl })
   } else {
     const lastBoard = store.get('lastBoard-' + user.id)
     if (lastBoard) {
       const { projectId, sprintId } = lastBoard
-      router.push({
+      return router.push({
         name: 'Board',
         params: { projectId, sprintId }
       })
     } else {
-      router.push({ name: 'MyProjects' })
+      return router.push({ name: 'MyProjects' })
     }
   }
 }
