@@ -18,7 +18,7 @@ import PersonSelect from './PersonSelect.vue'
 import DesignView from './DesignView.vue'
 import {aiText} from './resources'
 import {missgelProduction} from './projectPrompts'
-import { api, useMe, STATUS, STEPS, stepIndex, PRIORITY, flags, day, full, changed, useLive, codeLabel } from './core'
+import { api, useMe, STATUS, taskSteps, taskStep, isGeneral, taskStatus, taskKind, PRIORITY, flags, day, full, changed, useLive, codeLabel } from './core'
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => route.query.task)
@@ -97,6 +97,13 @@ async function run(path, body = {}, message) {
   }
 }
 const start = () => run('/start', {}, '任务已开始')
+const finishing = ref(false)
+async function finish() {
+  if (finishing.value) return
+  finishing.value = true
+  try { await run('/finish', {}, '事务任务已完成') }
+  finally { finishing.value = false }
+}
 const startTest = async () => (await run('/test/start', {}, '已开始测试')) && (tab.value = 'test')
 const designChecked = () => run('/design-checked', {}, '已标记为核对完成')
 async function remind() {
@@ -126,7 +133,7 @@ async function open(kind) {
 }
 /** 看板拖拽或其他页面的快捷入口：只打开对应操作，最终仍由服务端校验。 */
 function openIntent(k) {
-  if (k === 'cases') {
+  if (k === 'cases' && !isGeneral(t.value)) {
     tab.value = 'cases'
     return
   }
@@ -213,8 +220,8 @@ const editOpen = ref(false)
       <header>
         <div class="title">
           <span class="code">{{ codeLabel(t.code, 'TASK') }}</span>
-          <el-button link type="primary" size="small" @click="copyPrefix">复制提交前缀</el-button>
-          <el-button v-if="resourceIdentity.menus.includes('resources')" link type="primary" size="small" @click="copyAI">复制 AI 提示词</el-button>
+          <el-button v-if="!isGeneral(t) && t.code" link type="primary" size="small" @click="copyPrefix">复制提交前缀</el-button>
+          <el-button v-if="!isGeneral(t) && resourceIdentity.menus.includes('resources')" link type="primary" size="small" @click="copyAI">复制 AI 提示词</el-button>
           <h2>{{ t.name }}</h2>
         </div>
         <div class="tools">
@@ -223,19 +230,20 @@ const editOpen = ref(false)
         </div>
       </header>
       <div class="status-line">
-        <el-steps :active="stepIndex(t.status)" finish-status="success" simple class="steps" v-if="t.status !== 'CANCELLED'">
-          <el-step v-for="[k, name] in STEPS" :key="k" :title="name" />
+        <el-steps :active="taskStep(t)" finish-status="success" simple class="steps" v-if="t.status !== 'CANCELLED'">
+          <el-step v-for="[k, name] in taskSteps(t)" :key="k" :title="name" />
         </el-steps>
         <el-tag v-else type="info">已取消：{{ t.cancel_reason }}</el-tag>
       </div>
       <div class="badges">
-        <el-tag :color="status.color" effect="dark" style="border: none">{{ status.name }}</el-tag>
-        <el-tag v-if="t.internal" type="info" effect="plain">内部安排</el-tag>
+        <el-tag :color="status.color" effect="dark" style="border: none">{{ taskStatus(t) }}</el-tag>
+        <el-tag :type="isGeneral(t) ? 'success' : 'info'" effect="plain">{{ taskKind(t) }}</el-tag>
         <el-tag v-for="f in flags(t)" :key="f.text" :type="f.type" effect="plain">{{ f.text }}</el-tag>
         <span v-if="t.test_round" class="muted">第 {{ t.test_round }} 轮测试</span>
       </div>
       <div class="actions">
-        <el-button v-if="has('start')" type="primary" :disabled="!!why('start')" @click="start">开始任务</el-button>
+        <el-button v-if="has('finish')" type="primary" icon="Check" :loading="finishing" :disabled="!!why('finish')" :title="why('finish')" @click="finish">完成任务</el-button>
+        <el-button v-if="has('start')" :type="isGeneral(t) ? 'default' : 'primary'" :disabled="!!why('start')" @click="start">开始任务</el-button>
         <template v-if="has('complete')">
           <el-tooltip :disabled="!why('complete')" :content="why('complete')" placement="top">
             <span><el-button type="primary" :disabled="!!why('complete')" @click="open('complete')">确认完成</el-button></span>
@@ -261,6 +269,7 @@ const editOpen = ref(false)
         <span>阻塞：{{ b.reason }}<template v-if="b.helper_name">（协调人：{{ b.helper_name }}）</template><template v-if="b.until_at">，预计 {{ day(b.until_at) }} 解决</template></span>
         <el-button v-if="has('block')" link type="primary" @click="resolving = b">解除阻塞</el-button>
       </div>
+      <div v-if="isGeneral(t) && t.description" class="brief pre">{{ t.description }}</div>
       <div class="body">
         <section class="main">
           <el-tabs v-model="tab">
@@ -268,37 +277,40 @@ const editOpen = ref(false)
             <el-tab-pane label="任务时间轴" name="timeline"><TaskTimeline :task="t" @refresh="refresh" /></el-tab-pane>
             <el-tab-pane :label="'工作成果 (' + (t.outputs?.length||0) + ')'" name="outputs">
               <OutputLinks v-if="t.outputs?.length" :rows="t.outputs" details/>
-              <el-empty v-else description="在提交进展或确认完成时添加成果链接" :image-size="55"/>
+              <el-empty v-else description="可在提交进展时添加成果链接" :image-size="55"/>
             </el-tab-pane>
             <el-tab-pane label="关联讨论" name="discussions">
               <RelatedDiscussions v-if="tab==='discussions'" kind="TASK" :target="t.id"/>
             </el-tab-pane>
             <el-tab-pane label="任务描述" name="desc">
-              <div class="rich" v-html="t.description || '<p class=muted>未填写任务描述</p>'" />
+              <div v-if="isGeneral(t)" class="pre">{{ t.description || '未填写任务描述' }}</div>
+              <div v-else class="rich" v-html="t.description || '<p class=muted>未填写任务描述</p>'" />
               <h4>附件</h4>
               <Attach :model-value="t.files" readonly />
             </el-tab-pane>
-            <el-tab-pane :label="'测试用例 (' + t.case_count + ')'" name="cases"><TaskCases :task="t" @refresh="refresh" /></el-tab-pane>
-            <el-tab-pane label="测试记录" name="rounds"><TaskTest v-if="tab === 'rounds'" :task="t" mode="history" /></el-tab-pane>
+            <el-tab-pane v-if="!isGeneral(t)" :label="'测试用例 (' + t.case_count + ')'" name="cases"><TaskCases :task="t" @refresh="refresh" /></el-tab-pane>
+            <el-tab-pane v-if="!isGeneral(t)" label="测试记录" name="rounds"><TaskTest v-if="tab === 'rounds'" :task="t" mode="history" /></el-tab-pane>
             <el-tab-pane v-if="t.can_view_design" label="需求设计" name="design"><DesignView v-if="tab === 'design'" :task-id="t.id" /></el-tab-pane>
           </el-tabs>
         </section>
         <aside class="props">
           <dl>
+            <template v-if="!isGeneral(t)">
             <dt>所属需求</dt>
             <dd>
               <template v-if="t.internal">内部安排</template>
               <router-link v-else-if="t.can_view_requirement" :to="'/projects/' + route.params.projectId + '/requirements/' + t.requirement_id">{{ t.requirement_code }} {{ t.requirement_name }}</router-link>
               <template v-else>{{ t.requirement_name }}</template>
             </dd>
+            </template>
             <dt>所属迭代</dt>
-            <dd>{{ t.sprint_name }}</dd>
+            <dd>{{ t.sprint_name || '未指定' }}</dd>
             <dt>负责人</dt>
             <dd>{{ t.owner_name || '—' }}</dd>
             <dt>协助人</dt>
             <dd>{{ t.collaborator_names || '—' }}</dd>
-            <dt>测试人</dt>
-            <dd>{{ t.tester_name || '确认完成时再定' }}</dd>
+            <dt v-if="!isGeneral(t)">测试人</dt>
+            <dd v-if="!isGeneral(t)">{{ t.tester_name || '确认完成时再定' }}</dd>
             <dt>计划开始</dt>
             <dd>{{ t.planned_start ? day(t.planned_start) : '—' }}</dd>
             <dt>截止时间</dt>
@@ -313,12 +325,15 @@ const editOpen = ref(false)
             <dt>创建者</dt>
             <dd>{{ t.creator_name }} · {{ day(t.created_time) }}</dd>
             <template v-if="t.archived_at">
-              <dt>归档</dt>
+              <dt>{{ isGeneral(t) ? '完成' : '归档' }}</dt>
               <dd>{{ t.archived_by_name }} · {{ day(t.archived_at) }}</dd>
             </template>
           </dl>
+          <template v-if="!isGeneral(t)">
           <h4>通过条件</h4>
           <p class="pre">{{ t.criteria || '—' }}</p>
+          </template>
+          <template v-if="!isGeneral(t) || t.node_total">
           <h4>计划节点（{{ t.node_done }}/{{ t.node_total }}）</h4>
           <ul class="nodes">
             <li v-for="m in t.milestones" :key="m.id" :class="{ done: m.done_at, late: m.is_late }">
@@ -327,6 +342,7 @@ const editOpen = ref(false)
             </li>
             <li v-if="!t.milestones.length" class="muted">没有计划节点</li>
           </ul>
+          </template>
         </aside>
       </div>
     </div>
@@ -425,6 +441,8 @@ const editOpen = ref(false)
   </el-drawer>
 </template>
 <style scoped>
+.brief {padding:12px 15px;border-radius:9px;background:var(--el-fill-color-light);color:var(--el-text-color-regular);max-height:120px;overflow:auto;line-height:1.7;margin:10px 0;overflow-wrap:anywhere;white-space:pre-line}
+
 .wrap { padding: 18px 24px 30px; }
 header { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
 .title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
@@ -437,6 +455,7 @@ header { display: flex; justify-content: space-between; gap: 12px; align-items: 
 .notice { background: var(--el-color-warning-light-9); color: var(--el-color-warning-dark-2); padding: 8px 12px; border-radius: 6px; font-size: 13px; margin-bottom: 10px; }
 .blocker { display: flex; gap: 6px; align-items: center; background: var(--el-color-danger-light-9); color: var(--el-color-danger); padding: 8px 12px; border-radius: 6px; font-size: 13px; margin-bottom: 8px; }
 .body { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 22px; }
+.main { min-width: 0; }
 .props { border-left: 1px solid var(--el-border-color-lighter); padding-left: 18px; font-size: 13px; }
 .props dl { display: grid; grid-template-columns: 70px 1fr; gap: 8px 8px; margin: 8px 0 16px; }
 .props dt { color: var(--el-text-color-secondary); }
@@ -459,7 +478,18 @@ header { display: flex; justify-content: space-between; gap: 12px; align-items: 
 .facts dt { color: var(--el-text-color-secondary); }
 .facts dd { margin: 0; }
 @media (max-width: 900px) {
-  .body { grid-template-columns: 1fr; }
+  .body { grid-template-columns: minmax(0, 1fr); }
   .props { border-left: none; padding-left: 0; border-top: 1px solid var(--el-border-color-lighter); }
+}
+@media (max-width: 540px) {
+  .wrap { padding: 0; }
+  header { flex-wrap: wrap; gap: 6px; }
+  .title { min-width: 0; gap: 6px; }
+  .title h2 { flex-basis: 100%; overflow-wrap: anywhere; font-size: 18px; }
+  header > :last-child { margin-left: auto; }
+  .steps { padding: 8px; overflow-x: auto; }
+  .steps :deep(.el-step__title) { font-size: 12px; white-space: nowrap; max-width: none; }
+  .steps :deep(.el-step__arrow) { min-width: 14px; }
+  .steps :deep(.el-step__head) { display: none; }
 }
 </style>

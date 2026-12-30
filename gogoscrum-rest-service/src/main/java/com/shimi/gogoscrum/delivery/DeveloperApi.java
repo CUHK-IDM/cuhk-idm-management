@@ -85,6 +85,7 @@ public class DeveloperApi {
       if (g.has("tasks:read")) caps.add("readTask");
       if (g.has("startup:read") && "MGL".equals(info.get("code"))) caps.add("readBailianStartup");
       if (g.has("progress:write")) caps.add(w.pm() ? "addProgress" : "addProgressAsParticipant");
+      if (g.has("tasks:complete")) caps.add(w.pm() ? "completeTask" : "completeTaskAsParticipant");
       if (g.has("files:write") && (caps.contains("saveDraftAsOwner") || g.has("progress:write")))
         caps.add("uploadFile");
       projects.add(
@@ -288,19 +289,29 @@ WHERE i.requirement_id=? AND i.project_id=? AND i.type<>'REQUIREMENT'
     out.put("revision", t.get("revision"));
     out.put("description", plain(t.get("description")));
     out.put("criteria", Objects.toString(t.get("criteria"), ""));
-    out.put(
-        "actions",
-        grant().has("progress:write") && canProgress(p, t) ? List.of("addProgress") : List.of());
+    out.put("completed", "ARCHIVED".equals(TaskFlow.status(t)));
+    var actions = new ArrayList<String>();
+    if (grant().has("progress:write") && canProgress(p, t)) actions.add("addProgress");
+    if (grant().has("tasks:complete")) {
+      var permitted = tasks.actions(new TaskApi.Ctx(t, access.formal(p), id, p));
+      String reason = permitted.getOrDefault("finish", permitted.get("complete"));
+      if ("".equals(reason)) actions.add("completeTask");
+      else if (reason != null) out.put("completionBlockedReason", reason);
+      else if (permitted.containsKey("start")) out.put("completionBlockedReason", "请先开始任务");
+    }
+    out.put("actions", actions);
     out.put(
         "milestones",
         d.db.query(
-            "SELECT id,name,done_at FROM issue_milestone WHERE issue_id=? ORDER BY id",
+            "SELECT id,name,planned_date,done_at FROM issue_milestone WHERE issue_id=? ORDER BY planned_date,id",
             (rs, n) ->
                 Map.of(
                     "id",
                     rs.getString("id"),
                     "name",
                     rs.getString("name"),
+                    "plannedDate",
+                    rs.getString("planned_date"),
                     "done",
                     rs.getObject("done_at") != null),
             id));
@@ -392,6 +403,10 @@ WHERE i.requirement_id=? AND i.project_id=? AND i.type<>'REQUIREMENT'
     boolean design = operation.startsWith("design");
     boolean batch = operation.equals("batch");
     g.check(p, design || batch ? "requirements:read" : "tasks:read");
+    if (operation.equals("complete")) {
+      g.check(p, "tasks:complete");
+      return;
+    }
     g.check(p, design ? "design:write" : batch ? "tasks:create" : "progress:write");
     if (batch) g.check(p, "tasks:read");
     if (operation.endsWith("Upload")) g.check(p, "files:write");
@@ -422,10 +437,11 @@ WHERE i.requirement_id=? AND i.project_id=? AND i.type<>'REQUIREMENT'
     scope(p, op);
     if (op.endsWith("Upload")) throw missing();
     long object = num(row.get("issue_id"));
-    var item = op.equals("progress") ? flow.task(object, false) : flow.requirement(object, false);
+    boolean taskOperation = op.equals("progress") || op.equals("complete");
+    var item = taskOperation ? flow.task(object, false) : flow.requirement(object, false);
     allow(
         flow.project(item) == p
-            && (op.equals("progress")
+            && (taskOperation
                 ? access.executes(w, item)
                 : access.seesRequirement(w, item)
                     && (op.equals("design")
@@ -654,7 +670,7 @@ FROM issue i JOIN issue_group g ON g.id=i.issue_group_id JOIN project pr ON pr.i
                       criteria,
                       null,
                       cases,
-                      null);
+                      null, "DEVELOPMENT");
               long task = tasks.create(p, input, false);
               created.add(
                   Map.of(
@@ -680,6 +696,33 @@ FROM issue i JOIN issue_group g ON g.id=i.issue_group_id JOIN project pr ON pr.i
             }
           }
           return Map.of("result", "TASKS_CREATED", "tasks", created);
+        });
+  }
+
+  @PostMapping(value = T + "/complete", consumes = "application/json")
+  public Object complete(
+      @PathVariable long p,
+      @PathVariable String code,
+      @RequestHeader("Idempotency-Key") UUID key,
+      @RequestBody byte[] body) {
+    long issue = resolve(p, code, false);
+    return write(
+        p, issue, key, "complete", hash(body),
+        () -> {
+          var x = parse(body);
+          fields(x, "", "revision summary");
+          var t = flow.task(issue, true);
+          allow(access.executes(access.formal(p), t));
+          int revision = version(x, "revision");
+          String summary = TaskFlow.text(text(x, "summary", true), 5000, "完成说明", true);
+          if (TaskApi.general(t)) {
+            tasks.finishGeneral(issue, new TaskApi.Rev(revision), summary);
+            return Map.of("result", "TASK_COMPLETED", "completed", true);
+          }
+          Long tester = TaskApi.num0(t.get("tester_id"));
+          tasks.complete(issue, new TaskApi.Complete(
+              revision, summary, List.of(), List.of(), tester, tester == null, List.of(), List.of()));
+          return Map.of("result", "SUBMITTED_FOR_TEST", "completed", false);
         });
   }
 
@@ -726,15 +769,18 @@ FROM issue i JOIN issue_group g ON g.id=i.issue_group_id JOIN project pr ON pr.i
                 "请移除链接中的凭据、签名或片段");
             links.add(new TaskOutputs.Input(text(item, "title", false), url, detected, item.get("commit")));
           }
+          Long milestoneId = id(x, "milestoneId");
           long pid =
               tasks.recordProgress(
                   issue,
                   new TaskApi.Progress(
-                      "PROGRESS", text(x, "content", true), id(x, "milestoneId"), added, links));
+                      "PROGRESS", text(x, "content", true), milestoneId, added, links));
 
           return Map.of(
               "result",
               "PROGRESS_ADDED",
+              "progressType",
+              milestoneId == null ? "NORMAL" : "MILESTONE",
               "progressId",
               "" + pid,
               "outputIds",

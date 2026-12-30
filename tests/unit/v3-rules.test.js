@@ -1,5 +1,27 @@
 import { describe, it, expect } from 'vitest'
-import { flags, stepIndex, boardIntent, STATUS, STEPS, plain } from '../../gogoscrum-web-client/src/v3/rules.js'
+import { flags, stepIndex, boardIntent, STATUS, STEPS, plain, taskKind, taskStatus, taskStep, taskSteps } from '../../gogoscrum-web-client/src/v3/rules.js'
+
+describe('事务和开发任务分流', () => {
+  it('未指定类型的旧任务即使没有需求也保留开发流程', () => {
+    const task = { status: 'ARCHIVED', requirement_id: null }
+    expect(taskKind(task)).toBe('开发任务')
+    expect(taskSteps(task)).toEqual(STEPS)
+    expect(taskStatus(task)).toBe('已归档')
+    expect(boardIntent('DEV', 'ARCHIVED', 'DEVELOPMENT')).toBe('')
+  })
+  it('事务允许直接完成，不能拖入测试和待归档列', () => {
+    const task = { task_mode: 'GENERAL', status: 'ARCHIVED' }
+    expect(taskSteps(task).map(s => s[1])).toEqual(['未开始', '执行中', '已完成'])
+    expect(taskStep(task)).toBe(taskSteps(task).length)
+    expect(taskStatus(task)).toBe('已完成')
+    for (const status of ['TODO', 'DEV']) {
+      expect(boardIntent(status, 'ARCHIVED', 'GENERAL')).toBe('finish')
+      expect(boardIntent(status, 'TEST', 'GENERAL')).toBe('')
+      expect(boardIntent(status, 'WAIT_ARCHIVE', 'GENERAL')).toBe('')
+    }
+    expect(boardIntent('ARCHIVED', 'DEV', 'GENERAL')).toBe('reopen')
+  })
+})
 
 describe('V3 任务状态', () => {
   it('四个固定阶段加子状态映射到五步进度', () => {

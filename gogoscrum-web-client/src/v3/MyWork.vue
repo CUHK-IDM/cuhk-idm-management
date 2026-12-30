@@ -4,8 +4,10 @@ import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import Page from '@/delivery/Layout.vue'
+import { useFinishGeneral } from './finishGeneral'
+import ActivityFeed from './ActivityFeed.vue'
 import MyProgress from './MyProgress.vue'
-import { api, useLive, useMe, STATUS, STEPS, stepIndex, flags, day, full, ago, plain, ROLE, codeLabel } from './core'
+import { api, useLive, useMe, STATUS, taskStep, taskSteps, isGeneral, flags, day, full, ago, plain, ROLE, codeLabel } from './core'
 import store from '@/modules/store'
 const route = useRoute()
 const router = useRouter()
@@ -24,6 +26,7 @@ async function load() {
 }
 load()
 useLive(load)
+const { finish, finishing } = useFinishGeneral(load)
 const BUCKETS = [
   ['todo', '今天要处理', '被打回、已延期或今天到期', 'danger'],
   ['doing', '我在做', '我负责或协助的未完成任务', 'primary'],
@@ -60,6 +63,7 @@ const overdueCount = computed(() => (data.value?.tasks || []).filter((t) => t.ov
 // 主要动作
 function main(t) {
   const self = me.value.userId
+  if (isGeneral(t) && t.participant) return t.blocked ? ['查看阻塞',''] : ['完成任务', 'finish']
   if (t.status === 'TODO' && t.participant) return ['开始任务', 'start']
   if (t.status === 'DEV' && t.participant) return [t.case_count ? '确认完成' : '查看（缺用例）', t.case_count ? 'complete' : '']
   if (t.status === 'WAIT_TEST' && t.tester_id === self) return ['开始测试', 'startTest']
@@ -68,7 +72,7 @@ function main(t) {
   return ['查看', '']
 }
 const open = (t, intent) => router.replace({ query: { ...route.query, task: t.id, ...(intent ? { intent } : {}) } })
-const step = (t) => stepIndex(t.status)
+const step = taskStep
 const nodeText = (t) => {
   const next = (t.nodes || []).find((n) => !n.done_at)
   return next ? '下一节点：' + next.name + '（' + day(next.planned_date) + '）' : ''
@@ -81,7 +85,6 @@ const role = (t) => {
   if (t.tester_id === self) return '测试'
   return ''
 }
-const ACT = { PROGRESS: '提交进展', FLOW: '' }
 </script>
 <template>
   <Page :title="hello" :caption="data ? '你在本项目的角色：' + (data.roles || []).map((r) => ROLE[r]).join('、') + (overdueCount ? '。有 ' + overdueCount + ' 项任务已延期，请优先处理' : '') : ''">
@@ -126,7 +129,7 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
           <el-radio-button value="tasks">完成任务 · {{ count('completed') }}</el-radio-button>
           <el-radio-button value="progress">我的进展 · {{ data.progressCount }}</el-radio-button>
         </el-radio-group>
-        <span class="muted">{{ showProgress ? '含进行中任务，按提交时间排序。不统计评论、已撤回进展及取消的任务。' : '归档任务和本人已完成测试的任务，每项只计一次。' }}</span>
+        <span class="muted">{{ showProgress ? '含进行中任务，按提交时间排序。不统计评论、已撤回进展及取消的任务。' : '已完成事务、已归档开发任务和本人已完成测试的任务，每项只计一次。' }}</span>
       </div>
       <MyProgress v-if="showProgress" :snapshot="data" @open="open" />
       <template v-else>
@@ -137,7 +140,7 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
           <div class="tc-name">{{ codeLabel(t.code) }} · {{ t.name }}</div>
           <div class="tc-sub">我提交了 {{ t.progress_count }} 条进展<template v-if="t.last_submitted_at"> · 最近提交 {{ full(t.last_submitted_at) }}</template></div>
           <div v-if="t.tested_at" class="tc-sub">已完成 {{ t.rounds }} 轮测试 · 最近一次 {{ full(t.tested_at) }}</div>
-          <div v-if="t.archived_at" class="tc-sub">任务已归档 · {{ full(t.archived_at) }}</div>
+          <div v-if="t.archived_at" class="tc-sub">{{ isGeneral(t) ? '事务已完成' : '任务已归档' }} · {{ full(t.archived_at) }}</div>
         </div>
         <template v-else>
         <div class="tc-main">
@@ -148,18 +151,18 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
             <el-tag v-for="f in flags(t)" :key="f.text" size="small" :type="f.type" effect="plain">{{ f.text }}</el-tag>
           </div>
           <div class="tc-name">{{ t.name }}</div>
-          <div class="tc-sub">{{ t.internal || !t.requirement_id ? '内部安排' : t.requirement_name }} · 截止 {{ full(t.due_time) }}<template v-if="nodeText(t)"> · {{ nodeText(t) }}</template></div>
+          <div class="tc-sub">{{ isGeneral(t) ? '事务任务' : t.requirement_name || '内部开发' }} · {{ t.due_time ? '截止 ' + full(t.due_time) : '不限期' }}<template v-if="nodeText(t)"> · {{ nodeText(t) }}</template></div>
           <div v-if="t.last_progress" class="tc-last">最近进展（{{ t.last_progress.nickname }}，{{ ago(t.last_progress.created_at) }}）：{{ plain(t.last_progress.content).slice(0, 80) }}</div>
         </div>
         <div class="tc-side">
           <div class="steps" :title="STATUS[t.status]?.name">
-            <template v-for="(s, i) in STEPS" :key="s[0]">
+            <template v-for="(s, i) in taskSteps(t)" :key="s[0]">
               <i :class="{ done: i < step(t), cur: i === step(t) }" />
-              <b v-if="i < STEPS.length - 1" :class="{ done: i < step(t) }" />
+              <b v-if="i < taskSteps(t).length - 1" :class="{ done: i < step(t) }" />
             </template>
           </div>
           <div class="sname" :style="{ color: STATUS[t.status]?.color }">{{ STATUS[t.status]?.name }}</div>
-          <el-button :type="main(t)[1] ? 'primary' : ''" size="small" @click.stop="open(t, main(t)[1])">{{ main(t)[0] }}</el-button>
+          <el-button :type="main(t)[1] ? 'primary' : ''" size="small" :loading="finishing.has(t.id)" @click.stop="main(t)[1]==='finish' ? finish(t) : open(t, main(t)[1])">{{ main(t)[0] }}</el-button>
         </div>
         </template>
       </article>
@@ -176,13 +179,7 @@ const ACT = { PROGRESS: '提交进展', FLOW: '' }
 
       <section v-if="bucket !== 'completed'" class="delivery-card activity">
         <h3>最近动态</h3>
-        <el-empty v-if="!data.activity.length" description="暂无动态" :image-size="60" />
-        <div v-for="(x, i) in data.activity" :key="i" class="act" @click="open({ id: x.issue_id })">
-          <span class="muted">{{ ago(x.at) }}</span>
-          <b>{{ x.actor_name || '系统' }}</b>
-          <span>{{ ACT[x.kind] }}「{{ x.task_name }}」</span>
-          <span class="muted txt">{{ plain(x.content) }}</span>
-        </div>
+        <ActivityFeed :items="data.activity" @open="open" />
       </section>
     </div>
     <div v-else v-loading="true" style="height: 300px" />
@@ -245,9 +242,12 @@ h3 { font-size: 15px; margin: 0 0 12px; }
 .steps b.done { background: var(--el-color-success); }
 .sname { font-size: 12px; font-weight: 600; }
 .activity { margin-top: 18px; }
-.act { display: flex; gap: 8px; align-items: baseline; font-size: 13px; padding: 5px 4px; cursor: pointer; border-radius: 5px; }
-.act:hover { background: var(--el-fill-color-light); }
-.act .txt { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bucket {border-radius:14px;box-shadow:0 2px 4px #182f4b05}
+.bucket .bv {font-variant-numeric:tabular-nums}
+.tc {padding:18px;border-radius:13px;border:1px solid var(--line);box-shadow:0 2px 6px #162b4405}
+.tc .tc-last {padding:8px 11px;border-left:3px solid var(--el-color-primary-light-5);line-height:1.55}
+.tc .tc-name {font-size:16px;line-height:1.5}
+.activity h3 {margin-top:0}
 @media (max-width: 760px) {
   .tc { flex-direction: column; }
   .tc-side { width: auto; flex-direction: row; align-items: center; justify-content: space-between; }

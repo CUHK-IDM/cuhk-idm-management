@@ -247,7 +247,7 @@
 </template>
 
 <script>
-import { projectApi } from '@/api/project.js'
+import { initialProjectFilter, projectApi, takeProjectEntry } from '@/api/project.js'
 import utils from '@/utils/util.js'
 import highlight from '@/utils/highlight.js'
 import ProjectEdit from '@/components/project/ProjectEdit.vue'
@@ -282,12 +282,7 @@ export default {
     return {
       currentUser: {},
       projects: [],
-      filter: {
-        keyword: null,
-        orders: [],
-        page: 1,
-        pageSize: this.$store.get('myProjectListPageSize') || 10
-      },
+      filter: initialProjectFilter(this.$store.get('myProjectListPageSize')),
       totalElements: 0,
       totalPages: 0,
       loading: true,
@@ -300,26 +295,28 @@ export default {
   },
   created() {
     this.currentUser = this.$store.get('user')
-    this.loadProjects()
+    const page = takeProjectEntry(this.currentUser.id, 'list')
+    if (page) {
+      this.showProjects(page)
+      this.loading = false
+    } else this.loadProjects()
   },
   mounted() {},
   methods: {
+    showProjects(page) {
+      this.projects = highlight
+        .highlight(page.results, this.filter.keyword, 'code', 'name')
+        .map((project) => this.formatProject(project))
+      this.totalElements = page.totalElements
+      this.totalPages = page.totalPages
+    },
     loadProjects() {
       this.loading = true
       projectApi
-        .search(this.filter)
-        .then((res) => {
-          this.projects = highlight
-            .highlight(res.data.results, this.filter.keyword, 'code', 'name')
-            .map((project) => this.formatProject(project))
-          this.totalElements = res.data.totalElements
-          this.totalPages = res.data.totalPages
-        })
-        .finally(() => {
-          setTimeout(() => {
-            this.loading = false
-          }, 200)
-        })
+        .search(this.filter, { timeout: 10000 })
+        .then(({ data }) => this.showProjects(data))
+        .catch(() => {}) // 统一拦截器提示错误，保留刷新入口。
+        .finally(() => { this.loading = false })
     },
     keywordChanged() {
       this.reloadList()

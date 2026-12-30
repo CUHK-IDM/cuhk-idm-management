@@ -6,7 +6,8 @@ import fs from 'node:fs'
 // 从总览创建，迭代更新，回到总览核对原记录和附件。
 async function checkProjectEvent(p) {
   const id='联合验收会'+Date.now()
-  const row=p.locator('.event-row').filter({hasText:id})
+  const marker=p.locator('.event-row').filter({hasText:id})
+  const row=p.locator('.event-detail').filter({hasText:id})
   const point=p.locator('.map article').filter({hasText:id})
   const modal=p.locator('.el-dialog:visible').first()
   const file={name:'验收纪要.md',mimeType:'text/markdown',buffer:Buffer.from('审核材料与待办 #1')}
@@ -19,6 +20,7 @@ async function checkProjectEvent(p) {
   await modal.locator('.photos input[type=file]').setInputFiles('.local/board.png')
   await modal.locator('.file-list input[type=file]').setInputFiles(file)
   await modal.getByText('保存展示').click()
+  await marker.click()
   await row.waitFor()
   await row.locator('img').first().evaluate(i=>i.decode())
   await row.locator('.filename').click()
@@ -38,7 +40,7 @@ async function checkProjectEvent(p) {
   await modal.getByText('保存展示').click()
   await point.getByText('已完成',{exact:true}).waitFor()
   await p.goto(base+'overview')
-  await row.locator('summary').click()
+  await marker.click()
   await row.getByText('更新后的说明').waitFor()
   assert.equal(await row.locator('.filename').count(),1)
   return id
@@ -66,7 +68,7 @@ try {
   // 进入项目按角色跳转：项目经理到总览
   await a.goto(base)
   await a.waitForURL(/\/overview/)
-  await a.getByText('迭代进度').first().waitFor()
+  await a.getByText('任务完成度').first().waitFor()
   await a.locator('.gantt').waitFor()
   await checkBrand(a)
   assert(await a.locator('.gantt').getByText(taskName).count(), '甘特图显示任务')
@@ -80,8 +82,8 @@ try {
   // 看板五列，最后一列完整可见
   await a.goto(base + 'board')
   await a.locator('.col-head').first().waitFor()
-  const cols = (await a.locator('.col-head').allInnerTexts()).map((x) => x.split(/\s/)[0])
-  assert.deepEqual(cols, ['未开始', '执行中', '测试中', '待归档', '已归档'])
+  const cols = await a.locator('.col-head b').allInnerTexts()
+  assert.deepEqual(cols, ['未开始', '执行中', '测试中', '待归档', '已完成'])
   const last = await a.locator('.col-head').last().boundingBox()
   assert(last.x + last.width <= 1440, '第五列需完整可见')
   await a.screenshot({ path: '.local/board.png' })

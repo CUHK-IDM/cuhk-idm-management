@@ -1,9 +1,30 @@
 import { get, post, put, del } from './http'
+
+export const initialProjectFilter = (pageSize) => ({ keyword: null, orders: [], page: 1, pageSize: pageSize || 10 })
+
+// 登录定位的结果只交给这一次导航的首屏。不写入本地缓存，也不复用于返回或刷新。
+let pendingEntry
+export async function withProjectEntry(userId, key, data, navigate) {
+  const entry = { userId, key, data }
+  pendingEntry = entry
+  try {
+    return await navigate()
+  } finally {
+    if (pendingEntry === entry) pendingEntry = null
+  }
+}
+export function takeProjectEntry(userId, key) {
+  if (!pendingEntry || pendingEntry.userId !== userId || pendingEntry.key !== key) return
+  const { data } = pendingEntry
+  pendingEntry = null
+  return data
+}
+
 export const projectApi = {
   create: (project) => post('/api/projects', project),
   update: (projectId, project) => put(`/api/projects/${projectId}`, project),
-  getById: (id) => get(`/api/projects/${id}`),
-  search: (filter) => post('/api/projects/search', filter),
+  getById: (id, options) => get(`/api/projects/${id}`, options),
+  search: (filter, options) => post('/api/projects/search', filter, options),
   delete: (id) => del(`/api/projects/${id}`),
   createInvitation: (invitation) => post(`/api/projects/${invitation.projectId}/invitations`, invitation),
   updateInvitation: (invitation) =>

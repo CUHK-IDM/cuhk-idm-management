@@ -143,6 +143,7 @@ const doc = {
 }
 await api(b, task + '/progress', 'POST', { ...doc, authorId: manager.id }, 422)
 const progress = await api(b, task + '/progress', 'POST', doc)
+assert.equal(progress.progressType, 'NORMAL')
 assert.equal(progress.status, 'DEV')
 assert.equal(progress.outputIds.length, 1)
 assert.equal((await api(b, task)).outputs[0].kind, 'DOC')
@@ -179,6 +180,54 @@ assert.equal(personal[0].id,recorded.progressId)
 assert.equal(personal[0].output_count,3)
 assert.equal(personal[1].file_count,1)
 assert(!(await pm.call(project + '/my-work/progress')).some(o=>o.id===recorded.progressId))
+const planned = date(0).slice(0,10)
+const work = await pm.call(project + '/tasks', {
+  name:'场地联络', ownerId:developer.id, taskMode:'GENERAL', sprintId:sid,
+  milestones:[{name:'场地确认',plannedDate:planned}]
+})
+const target = project + '/tasks/' + work.code
+const details = await api(b,target)
+const node = details.milestones[0]
+assert.equal(node.plannedDate,planned)
+assert.equal(node.done,false)
+const report = { revision:details.revision,content:'已确认时段',milestoneId:node.id }
+await api(b,target+'/progress','POST',{...report,milestoneId:'1'},422)
+const receipt = await api(b,target+'/progress','POST',report)
+assert.equal(receipt.progressType,'MILESTONE')
+const after = await api(b,target)
+assert.equal(after.status,'DEV')
+assert.equal(after.milestones[0].done,true)
+await api(b,target+'/progress','POST',{...report,revision:after.revision},422)
+const gantt = await pm.call(project + '/timeline?afterId=0')
+assert.equal(gantt.tasks.find(t=>t.id===work.id).points[0].milestone_id,node.id)
+assert(!after.actions.includes('completeTask'))
+assert.equal(after.completed,false)
+await dev.call(tokens, make(['tasks:complete']), 'POST', 422)
+const closer = await dev.call(tokens,make(['tasks:read','tasks:complete']))
+for (const [path,result,status,completed] of [
+  [target,'TASK_COMPLETED','ARCHIVED',true],
+  [task,'SUBMITTED_FOR_TEST','WAIT_TEST',false]
+]) {
+  const state = await api(closer,path)
+  assert.deepEqual(state.actions,['completeTask'])
+  const body = {revision:state.revision,summary:'已按约定交付，请核验'}
+  const url = path + '/complete'
+  await api(b,url,'POST',body,403)
+  await api(closer,url,'POST',{...body,taskMode:'GENERAL'},422)
+  await api(closer,url,'POST',{...body,revision:body.revision-1},409)
+  const key = randomUUID()
+  const done = await api(closer,url,'POST',body,200,key)
+  assert.deepEqual([done.result,done.status,done.completed],[result,status,completed])
+  assert.deepEqual(await api(closer,url,'POST',body,200,key),done)
+  assert.deepEqual(await api(closer,project+'/receipts/'+key),done)
+  await api(b,project+'/receipts/'+key,'GET',undefined,403)
+  const updated = await api(closer,path)
+  assert.equal(updated.completed,completed)
+  assert.equal(updated.status,status)
+  assert(!updated.actions.includes('completeTask'))
+  await api(closer,url,'POST',{...body,revision:updated.revision},422)
+}
+await dev.call(tokens + '/' + closer.tokenId, undefined, 'DELETE', 204)
 const quick = await dev.call(tokens, { ...limited, expiresAt: date(1200) })
 await new Promise((resolve) => setTimeout(resolve, 1350))
 assert.equal((await api(quick, '/me', 'GET', undefined, 401)).errors[0].code, 'TOKEN_EXPIRED')

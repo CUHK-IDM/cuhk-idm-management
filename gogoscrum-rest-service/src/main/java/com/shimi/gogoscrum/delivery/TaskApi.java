@@ -60,7 +60,7 @@ public class TaskApi {
       String criteria,
       List<Node> milestones,
       List<CaseInput> cases,
-      List<Long> fileIds) {}
+      List<Long> fileIds, String taskMode) {}
 
   public record TaskEdit(
       Integer revision,
@@ -77,7 +77,7 @@ public class TaskApi {
       String description,
       String criteria,
       List<Node> milestones,
-      String reason) {}
+      String reason, String taskMode) {}
 
   public record Rev(Integer revision) {}
 
@@ -156,6 +156,24 @@ public class TaskApi {
     return d.mainTeam(p, owner);
   }
 
+  static boolean general(Map<String, Object> task) {
+    return "GENERAL".equals(task.get("task_mode"));
+  }
+
+  private long taskSprint(long p, boolean general, Long sprintId) {
+    if (!general || sprintId != null) {
+      sprint(p, sprintId);
+      return sprintId;
+    }
+    // 无迭代时仍可建事务，待办区仅作为存储容器。
+    return num(d.one("SELECT id FROM sprint WHERE project_id=? AND backlog=1 LIMIT 1", p).get("id"));
+  }
+
+  private void validateGeneral(long p, Long owner, Long requirement, Long tester, String criteria) {
+    require(owner != null && f.formalMember(p, owner), "请选择本项目正式成员作为负责人");
+    require(requirement == null && tester == null && (criteria == null || criteria.isBlank()), "事务任务不关联需求、测试人或通过条件");
+  }
+
   void sprint(long p, Long sprintId) {
     require(
         sprintId != null && d.any("SELECT 1 FROM sprint WHERE id=? AND project_id=? AND backlog=0", sprintId, p),
@@ -218,19 +236,28 @@ public class TaskApi {
   public long create(long p, TaskInput in, boolean batch) {
     var w = a.formal(p);
     String name = text(in.name(), 500, "任务名称", true);
+    // 未传模式的旧客户端保留原有测试流程，避免把已有内部开发工作降级为事务。
+    boolean general = "GENERAL".equals(in.taskMode());
+    require(general || in.taskMode() == null || "DEVELOPMENT".equals(in.taskMode()), "请选择任务类型");
+    if (general) {
+      validateGeneral(p, in.ownerId(), in.requirementId(), in.testerId(), in.criteria());
+      require(in.cases() == null || in.cases().isEmpty(), "事务任务不能绑定测试用例");
+    } else {
+      require(in.taskMode() == null || in.requirementId() != null, "开发任务须选择已归档设计的需求");
+      owner(p, w, in.ownerId(), "负责人");
+    }
     var r = requirementFor(p, in.requirementId());
-    sprint(p, in.sprintId());
-    owner(p, w, in.ownerId(), "负责人");
+    long sprintId = taskSprint(p, general, in.sprintId());
     var collabs = collaborators(p, in.ownerId(), in.collaboratorIds());
     Long team = team(p, in.teamId(), in.ownerId());
     allow(a.createsTask(w, team, r));
     tester(p, w, in.testerId(), in.ownerId(), collabs);
-    require(in.dueTime() != null, "请选择截止时间");
-    require(in.plannedStart() == null || !in.dueTime().before(in.plannedStart()), "截止时间不能早于计划开始");
+    require(general || in.dueTime() != null, "请选择截止时间");
+    require(in.plannedStart() == null || in.dueTime() == null || !in.dueTime().before(in.plannedStart()), "截止时间不能早于计划开始");
     String priority = in.priority() == null ? "NORMAL" : in.priority();
     require(PRIORITIES.contains(priority), "请选择优先级");
-    String description = text(in.description(), 60000, "任务描述", !batch);
-    String criteria = text(in.criteria(), 5000, "通过条件", true);
+    String description = text(in.description(), 60000, "任务描述", !batch && !general);
+    String criteria = text(in.criteria(), 5000, "通过条件", !general);
     nodes(in.milestones(), in.plannedStart(), in.dueTime());
     var cases = new ArrayList<CaseRow>();
     if (in.cases() != null) {
@@ -244,13 +271,13 @@ public class TaskApi {
     d.db.update(
         """
 INSERT INTO issue(id,name,code,type,project_id,sprint_id,issue_group_id,owner_id,team_id,requirement_id,internal,tester_id,
-planned_start,due_time,baseline_due,priority,description,criteria,stage_since,created_by_user_id,updated_by_user_id)
-VALUES(?,?,?,'TASK',?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?,?)
+planned_start,due_time,baseline_due,priority,description,criteria,stage_since,created_by_user_id,updated_by_user_id,task_mode)
+VALUES(?,?,?,'TASK',?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?,?,?)
 """,
-        id, name, seq, p, in.sprintId(), group, in.ownerId(), team, in.requirementId(), r == null, in.testerId(),
-        in.plannedStart(), in.dueTime(), in.dueTime(), priority, description, criteria, u, u);
+        id, name, seq, p, sprintId, group, in.ownerId(), team, in.requirementId(), r == null, in.testerId(),
+        in.plannedStart(), in.dueTime(), in.dueTime(), priority, description, criteria, u, u, general ? "GENERAL" : "DEVELOPMENT");
     d.db.update("UPDATE project SET last_issue_seq=? WHERE id=?", seq, p);
-    d.db.update("UPDATE sprint SET total_issue_count=total_issue_count+1 WHERE id=?", in.sprintId());
+    d.db.update("UPDATE sprint SET total_issue_count=total_issue_count+1 WHERE id=?", sprintId);
     for (Long c : collabs) d.db.update("INSERT INTO issue_collaborator(issue_id,user_id,added_by) VALUES(?,?,?)", id, c, u);
     if (in.milestones() != null)
       for (var x : in.milestones())
@@ -260,8 +287,8 @@ VALUES(?,?,?,'TASK',?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?,?)
     f.history(id, null, "TODO", "创建任务");
     var people = new ArrayList<Object>(collabs);
     people.add(in.ownerId());
-    n.emit("N06", p, "ISSUE", id, "你被分配了任务：" + name, "截止 " + in.dueTime(), people);
-    if (cases.isEmpty())
+    n.emit("N06", p, "ISSUE", id, "你被分配了任务：" + name, in.dueTime() == null ? null : "截止 " + in.dueTime(), people);
+    if (!general && cases.isEmpty())
       n.emit("N07", p, "ISSUE", id, "请为任务补充测试用例：" + name, "没有用例时执行成员无法确认完成", List.of(u), false, null);
     if (r != null) f.refreshRequirement(num(r.get("id")));
     d.signal(p, "ISSUE", id);
@@ -272,9 +299,9 @@ VALUES(?,?,?,'TASK',?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?,?)
 
   static final String ROW =
       """
-SELECT t.id,CONCAT(p.code,'-',t.code) code,t.code seq,t.name,t.type,t.priority,g.stage,t.sub_status,t.internal,t.requirement_id,
+t.id,CONCAT(p.code,'-',t.code) code,t.code seq,t.name,t.type,t.task_mode,t.priority,g.stage,t.sub_status,t.internal,t.requirement_id,
 r.name requirement_name,CONCAT(p.code,'-',r.code) requirement_code,r.design_version requirement_design_version,
-t.sprint_id,s.name sprint_name,s.start_date sprint_start,s.end_date sprint_end,
+IF(s.backlog,NULL,t.sprint_id) sprint_id,IF(s.backlog,NULL,s.name) sprint_name,s.start_date sprint_start,s.end_date sprint_end,
 t.owner_id,ou.nickname owner_name,t.team_id,tm.name team_name,t.tester_id,tu.nickname tester_name,
 t.planned_start,t.due_time,t.baseline_due,t.stage_since,t.last_progress_at,t.test_round,t.design_changed_from,
 t.created_by_user_id,cu.nickname creator_name,t.created_time,t.archived_at,au.nickname archived_by_name,t.cancel_reason,t.revision,
@@ -302,7 +329,10 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
     var m = Access.out(raw);
     String status = TaskFlow.status(raw);
     m.put("status", status);
-    m.put("status_name", TaskFlow.STATUS_NAMES.get(status));
+    m.put("status_name", general(raw) && "ARCHIVED".equals(status) ? "已完成" : TaskFlow.STATUS_NAMES.get(status));
+    if (general(raw)) {
+      m.put("first_completed_at", m.get("archived_at"));
+    }
     LocalDateTime now = LocalDateTime.now();
     LocalDateTime due = time(raw.get("due_time"));
     boolean open = Set.of("TODO", "DEV").contains(status);
@@ -310,7 +340,7 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
     if (due != null && open && now.isAfter(due)) overdue = Math.max(1, Duration.between(due, now).toDays() + (Duration.between(due, now).toHours() % 24 > 0 ? 1 : 0));
     int soon = settings == null ? 2 : ((Number) settings.get("due_soon_days")).intValue();
     if (due != null && open && !now.isAfter(due)) {
-      long days = Duration.between(now, due).toHours() / 24;
+      long days = java.time.temporal.ChronoUnit.DAYS.between(now.toLocalDate(), due.toLocalDate());
       if (days <= soon) dueIn = days;
     }
     if ("DEV".equals(status)) {
@@ -323,7 +353,7 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
         if (w >= limit) stale = w;
       }
     }
-    LocalDateTime first = time(raw.get("first_completed_at"));
+    LocalDateTime first = time(raw.get(general(raw) ? "archived_at" : "first_completed_at"));
     LocalDateTime baseline = time(raw.get("baseline_due"));
     m.put("overdue_days", (int) overdue);
     m.put("due_in_days", (int) dueIn);
@@ -354,7 +384,20 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
 
   public List<Map<String, Object>> rows(long p, String where, Object... args) {
     var s = settings(p);
-    return d.db.queryForList(ROW + " WHERE " + where, args).stream().map(r -> decorate(r, s)).toList();
+    return d.db.queryForList("SELECT " + ROW + " WHERE " + where, args).stream().map(r -> decorate(r, s)).toList();
+  }
+
+  List<Map<String, Object>> previewRows(long p, String where, Object... args) {
+    // 只给看板和任务列表取预览，避免在每张卡上单独请求详情和进展。
+    String preview = """
+      SELECT LEFT(t.description,1500) description_preview,
+        (SELECT LEFT(h.content,280) FROM issue_progress h
+         WHERE h.project_id=t.project_id AND h.issue_id=t.id AND h.kind='PROGRESS' AND h.withdrawn_at IS NULL
+         ORDER BY h.created_at DESC,h.id DESC LIMIT 1) progress_preview,
+      """;
+    var settings = settings(p);
+    return d.db.queryForList(preview + ROW + " WHERE " + where, args)
+        .stream().map(row -> decorate(row, settings)).toList();
   }
 
   @GetMapping("/projects/{p}/outputs")
@@ -449,15 +492,18 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
     if (!w.formal()) return m;
     boolean exec = a.executes(w, t), edit = a.editsTask(w, t) || Access.is(t.get("created_by_user_id"), w.user());
     boolean blocked = d.any("SELECT 1 FROM issue_blocker WHERE issue_id=? AND closed_at IS NULL", c.id());
-    int cases = f.caseCount(c.id());
+    boolean general = general(t);
+    int cases = general ? 0 : f.caseCount(c.id());
     if (edit && OPEN.contains(s)) m.put("edit", "");
-    if (edit && OPEN.contains(s)) m.put("editCases", "");
+    if (!general && edit && OPEN.contains(s)) m.put("editCases", "");
     if (exec && "TODO".equals(s)) m.put("start", blocked ? "请先解除阻塞" : "");
     if (exec && Set.of("TODO", "DEV").contains(s)) m.put("progress", "");
     m.put("comment", "");
-    if (exec && "DEV".equals(s))
+    if (general && exec && Set.of("TODO", "DEV").contains(s))
+      m.put("finish", blocked ? "请先解除阻塞" : "");
+    if (!general && exec && "DEV".equals(s))
       m.put("complete", cases == 0 ? "请先创建测试用例" : blocked ? "请先解除阻塞" : "");
-    if (exec && Set.of("TODO", "DEV").contains(s) && cases == 0) m.put("remindCases", "");
+    if (!general && exec && Set.of("TODO", "DEV").contains(s) && cases == 0) m.put("remindCases", "");
     if (a.blocks(w, t) && Set.of("TODO", "DEV").contains(s)) m.put("block", "");
     boolean testerSelf = Access.is(t.get("tester_id"), w.user());
     if (a.tests(w, t) && "WAIT_TEST".equals(s)) m.put("startTest", testerSelf || w.pm() ? "" : "只有本轮测试人可以开始测试");
@@ -487,43 +533,49 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
     allow(a.editsTask(w, t) || Access.is(t.get("created_by_user_id"), w.user()));
     require(OPEN.contains(s), "已归档或已取消的任务不能修改");
     String name = text(in.name(), 500, "任务名称", true);
-    owner(p, w, in.ownerId(), "负责人");
+    boolean general = general(t);
+    require(in.taskMode() == null || in.taskMode().equals(t.get("task_mode")), "创建后不能更改任务类型");
+    if (general) validateGeneral(p, in.ownerId(), in.requirementId(), in.testerId(), in.criteria());
+    else {
+      owner(p, w, in.ownerId(), "负责人");
+      require(t.get("requirement_id") == null || in.requirementId() != null, "开发任务不能解除需求关联");
+    }
     var collabs = collaborators(p, in.ownerId(), in.collaboratorIds());
     Long team = team(p, in.teamId(), in.ownerId());
     if (!Objects.equals(TeamOf(t), team)) allow(w.pm() || w.leads(team) || !w.restricted());
-    sprint(p, in.sprintId());
+    long sprintId = taskSprint(p, general, in.sprintId());
     Long oldReq = t.get("requirement_id") == null ? null : num(t.get("requirement_id"));
     var r = Objects.equals(oldReq, in.requirementId()) ? null : requirementFor(p, in.requirementId());
     if (!Objects.equals(oldReq, in.requirementId())) {
       require("TODO".equals(s), "只有未开始的任务能更换所属需求");
       if (in.requirementId() != null) allow(a.createsTask(w, team, r));
     }
-    if (!Objects.equals(num0(t.get("sprint_id")), in.sprintId())) require(Set.of("TODO", "DEV").contains(s), "测试中的任务不能更换迭代");
+    if (!Objects.equals(num0(t.get("sprint_id")), sprintId)) require(Set.of("TODO", "DEV").contains(s), "测试中的任务不能更换迭代");
     if (Set.of("TODO", "DEV").contains(s)) tester(p, w, in.testerId(), in.ownerId(), collabs);
     else require(Objects.equals(num0(t.get("tester_id")), in.testerId()), "测试阶段请使用「改派测试人」");
-    require(in.dueTime() != null, "请选择截止时间");
-    require(in.plannedStart() == null || !in.dueTime().before(in.plannedStart()), "截止时间不能早于计划开始");
+    require(general || in.dueTime() != null, "请选择截止时间");
+    require(in.plannedStart() == null || in.dueTime() == null || !in.dueTime().before(in.plannedStart()), "截止时间不能早于计划开始");
     String priority = in.priority() == null ? "NORMAL" : in.priority();
     require(PRIORITIES.contains(priority), "请选择优先级");
     String description = text(in.description(), 60000, "任务描述", false);
-    String criteria = text(in.criteria(), 5000, "通过条件", true);
+    String criteria = text(in.criteria(), 5000, "通过条件", !general);
     nodes(in.milestones() == null ? null : in.milestones().stream().filter(x -> x.id() == null || !nodeDone(id, x.id())).toList(), in.plannedStart(), in.dueTime());
     boolean dueChanged = !sameTime(t.get("due_time"), in.dueTime());
     boolean ownerChanged = !Objects.equals(num0(t.get("owner_id")), in.ownerId());
-    String reason = text(in.reason(), 500, "修改原因", dueChanged || ownerChanged);
+    String reason = text(in.reason(), 500, "修改原因", !general && (dueChanged || ownerChanged));
     if (dueChanged) f.change(id, "due_time", t.get("due_time"), in.dueTime(), reason);
     if (ownerChanged) f.change(id, "owner", nick(t.get("owner_id")), nick(in.ownerId()), reason);
-    if (!Objects.equals(num0(t.get("sprint_id")), in.sprintId())) {
+    if (!Objects.equals(num0(t.get("sprint_id")), sprintId)) {
       f.change(id, "sprint", t.get("sprint_id"), in.sprintId(), reason);
       d.db.update("UPDATE sprint SET total_issue_count=GREATEST(0,total_issue_count-1) WHERE id=?", t.get("sprint_id"));
-      d.db.update("UPDATE sprint SET total_issue_count=total_issue_count+1 WHERE id=?", in.sprintId());
+      d.db.update("UPDATE sprint SET total_issue_count=total_issue_count+1 WHERE id=?", sprintId);
     }
     d.db.update(
         """
 UPDATE issue SET name=?,requirement_id=?,internal=?,sprint_id=?,owner_id=?,team_id=?,tester_id=?,planned_start=?,due_time=?,
 baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revision=revision+1,updated_time=NOW(),updated_by_user_id=? WHERE id=?
 """,
-        name, in.requirementId(), in.requirementId() == null, in.sprintId(), in.ownerId(), team, in.testerId(), in.plannedStart(),
+        name, in.requirementId(), in.requirementId() == null, sprintId, in.ownerId(), team, in.testerId(), in.plannedStart(),
         in.dueTime(), t.get("due_time"), priority, description, criteria, d.uid(), id);
     var before = new HashSet<>(d.db.queryForList("SELECT user_id FROM issue_collaborator WHERE issue_id=?", Long.class, id));
     d.db.update("DELETE FROM issue_collaborator WHERE issue_id=?", id);
@@ -729,6 +781,7 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
   public Map<String, Object> remindCases(@PathVariable long id) {
     var c = ctx(id, false);
     allow(a.executes(c.w(), c.t()));
+    require(!general(c.t()), "事务任务无需测试用例");
     require(f.caseCount(id) == 0, "任务已有测试用例");
     n.emit("N07", c.p(), "ISSUE", id, "请为任务补充测试用例：" + c.t().get("name"), "执行成员需要用例才能确认完成",
         List.of(c.t().get("created_by_user_id")), true, d.uid());
@@ -768,7 +821,7 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
   }
 
   private boolean editsCases(Access.Who w,Map<String,Object> task) {
-    return w.formal() && (a.editsTask(w,task) || Access.is(task.get("created_by_user_id"),w.user()));
+    return !general(task) && w.formal() && (a.editsTask(w,task) || Access.is(task.get("created_by_user_id"),w.user()));
   }
 
   boolean editsCases(Ctx c) {
@@ -791,7 +844,7 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
           (SELECT COUNT(*) FROM issue_case c WHERE c.project_id=t.project_id AND c.issue_id=t.id AND c.deleted=0) case_count
         FROM issue t JOIN project p ON p.id=t.project_id JOIN issue_group g ON g.id=t.issue_group_id
         JOIN sprint s ON s.id=t.sprint_id AND s.project_id=t.project_id
-        WHERE t.project_id=? AND t.type<>'REQUIREMENT' AND g.stage<>'DONE'
+        WHERE t.project_id=? AND t.type<>'REQUIREMENT' AND t.task_mode<>'GENERAL' AND g.stage<>'DONE'
         ORDER BY t.code DESC
         """,p)) {
       String status=TaskFlow.status(row);
@@ -914,6 +967,7 @@ ORDER BY load_count,last_assigned IS NOT NULL,last_assigned,u.id
   @GetMapping("/tasks/{id}/tester-options")
   public Map<String, Object> testerOptions(@PathVariable long id) {
     var c = ctx(id, false);
+    require(!general(c.t()), "事务任务无需分配测试人员");
     var auto = testers(c.p(), id, c.t().get("owner_id"));
     var all = Access.out(
         d.db.queryForList(
@@ -944,11 +998,29 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
   public record Complete(Integer revision, String summary, List<String> links, List<Long> fileIds, Long testerId, Boolean auto,
       List<Long> outputIds, List<TaskOutputs.Input> outputs) {}
 
+  @PostMapping("/tasks/{id}/finish")
+  public Map<String, Object> finish(@PathVariable long id, @RequestBody Rev in) {
+    return finishGeneral(id, in, null);
+  }
+
+  Map<String, Object> finishGeneral(long id, Rev in, String summary) {
+    var c = write(id, in.revision());
+    allow(a.executes(c.w(), c.t()));
+    require(general(c.t()) && c.t().get("requirement_id") == null, "开发任务请走提测流程");
+    require(Set.of("TODO", "DEV").contains(c.status()), "只有未开始或执行中的事务任务可以完成");
+    noBlocker(id);
+    d.db.update("UPDATE issue SET archived_by=?,archived_at=NOW() WHERE id=?", d.uid(), id);
+    f.move(c.t(), "DONE", "ARCHIVED", summary == null ? "完成事务任务" : "完成事务任务：" + summary);
+    n.emit("N11", c.p(), "ISSUE", id, "事务任务已完成：" + c.t().get("name"), null, notifyAll(c));
+    return detail(id);
+  }
+
   @PostMapping("/tasks/{id}/complete")
   public Map<String, Object> complete(@PathVariable long id, @RequestBody Complete in) {
     var c = write(id, in.revision());
     var t = c.t();
     allow(a.executes(c.w(), t));
+    require(!general(t), "事务任务请直接完成，无需提测");
     require("DEV".equals(c.status()), "只有执行中的任务可以确认完成");
     if (f.caseCount(id) == 0) {
       require(false, "请先创建测试用例");

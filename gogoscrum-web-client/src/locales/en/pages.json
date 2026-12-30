@@ -139,7 +139,13 @@
     "msg": {
       "missingUsername": "Please input your user name",
       "missingPassword": "Please input your password",
-      "badCrendential": "Wrong user name or password"
+      "badCrendential": "Wrong user name or password",
+      "checkTimeout": "The sign-in check timed out. Your password was not sent. Please try again.",
+      "loginTimeout": "Sign-in timed out. Please try again.",
+      "unavailable": "Cannot reach the sign-in service. Check your connection or try again later.",
+      "expired": "Your sign-in check expired. Click Sign in again.",
+      "loginFailed": "Sign-in failed. Please try again later.",
+      "passwordUpdated": "Password changed. Sign in with your new password."
     },
     "loginWithWeChart": "Scan with WeChat"
   },

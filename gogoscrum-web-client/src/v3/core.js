@@ -30,23 +30,32 @@ export function resetProjectSession() {
     delete sockets[id]
   }
 }
+export function enterProjectIdentity(p) {
+  delete meCache[p]
+  return loadMe(p, true)
+}
 export async function loadMe(p, force = false) {
   if (!p) return null
-  if (!meCache[p] || force) {
-    const session = generation
-    const request = Symbol()
-    identityRequests.set(p, request)
-    const who = await api.get('/projects/' + p + '/me')
-    if (session !== generation) return null
-    if (identityRequests.get(p) !== request) return who
-    meCache[p] = who
-  }
-  return meCache[p]
+  if (!force && identityRequests.has(p)) return identityRequests.get(p)
+  if (!force && meCache[p]) return meCache[p]
+  const session = generation
+  const request = g('/api/projects/' + p + '/me', { timeout: 10000 })
+    .then(({ data }) => {
+      if (session !== generation) return null
+      if (identityRequests.get(p) !== request) return identityRequests.get(p) || meCache[p] || null
+      meCache[p] = data
+      return data
+    })
+    .finally(() => {
+      if (identityRequests.get(p) === request) identityRequests.delete(p)
+    })
+  identityRequests.set(p, request)
+  return request
 }
 export function useMe() {
   const route = useRoute()
   const me = computed(() => meCache[route.params.projectId] || { can: {}, menus: [], roles: [] })
-  onMounted(() => loadMe(route.params.projectId))
+  onMounted(() => loadMe(route.params.projectId).catch(() => {}))
   return me
 }
 
@@ -95,11 +104,16 @@ function socketOf(p) {
   const base = import.meta.env.VITE_WEBSOCKET_URL || '/ws'
   const url = /^wss?:/.test(base) ? base : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + base
   const ws = new ReconnectingWebSocket(url + '/' + p + '/0')
+  const connectingAt = Date.now()
+  let reconnecting = false
+  ws.addEventListener('close', () => { reconnecting = true })
   ws.addEventListener('message', (e) => {
     if (sockets[p]?.ws !== ws) return
     try {
       const m = JSON.parse(e.data)
       if (m.eventType !== 'DELIVERY') return
+      // 正常首连的 READY 是握手确认。迟到的握手和掉线重连仍需补拉离线期间的变更。
+      if (m.kind === 'READY' && !reconnecting && Date.now() - connectingAt < 1500) return
       if (m.kind === 'PERMISSION') {
         loadMe(p, true)
         loadPeople(p, true)
@@ -129,6 +143,7 @@ export function useLive(reload) {
     emitter.on('v3:changed', handler)
   })
   onBeforeUnmount(() => {
+    clearTimeout(timer)
     emitter.off('v3:remote', handler)
     emitter.off('v3:changed', handler)
     const s = sockets[p]

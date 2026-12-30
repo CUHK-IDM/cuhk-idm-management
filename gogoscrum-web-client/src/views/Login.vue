@@ -23,7 +23,7 @@
         :model="loginForm"
         :rules="rules"
         size="large"
-        @keyup.enter.native="submitForm()">
+        @submit.prevent="submitForm">
         <el-form-item prop="username">
           <el-input v-model="loginForm.username" :placeholder="$t('signin.username')" clearable></el-input>
         </el-form-item>
@@ -36,7 +36,7 @@
             clearable></el-input>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" class="btn-login" :loading="submitting" @click="submitForm()">{{
+          <el-button type="primary" class="btn-login" :loading="submitting" native-type="submit">{{
             $t('signin.btn')
           }}</el-button>
         </el-form-item>
@@ -58,6 +58,7 @@
 
 <script>
 import qs from 'qs'
+import { initialProjectFilter, projectApi, withProjectEntry } from '@/api/project'
 import { resetProjectSession } from '@/v3/core'
 import utils from '@/utils/util.js'
 import { userApi } from '@/api/user'
@@ -103,14 +104,11 @@ export default {
   mounted() {},
   methods: {
     fetchSignupAllowed() {
-      userApi
-        .isSignupAllowed()
-        .then((res) => {
-          this.signupAllowed = res.data
+      userApi.prepareLogin()
+        .then(async () => {
+          if (!this.submitting && this.$route.name === 'Login') this.signupAllowed = (await userApi.isSignupAllowed()).data
         })
-        .catch((error) => {
-          console.error('failed to fetch signup setting', error)
-        })
+        .catch(() => { this.signupAllowed = false })
     },
     handleRememberMeChange() {
       console.log('Remember me flag changed: ', this.loginForm.rememberMe)
@@ -118,56 +116,80 @@ export default {
     },
     async changePassword(){
       if (this.newPassword.length<8 || this.newPassword!==this.confirmPassword || this.newPassword===this.loginForm.password){this.msg='新密码至少 8 位，两次输入应相同，且不能与临时密码相同';return}
-      await userApi.csrf()
-      await userApi.updatePassword({oldPassword:this.loginForm.password,newPassword:this.newPassword})
-      await userApi.logout()
+      try {
+        await userApi.csrf()
+        await userApi.updatePassword({oldPassword:this.loginForm.password,newPassword:this.newPassword})
+      } catch (err) {
+        if (err?.config?.url === '/api/csrf') this.msg = this.$t('signin.msg.unavailable')
+        return
+      }
+      // 改密已成功，退出失败时也要返回登录表单，不要再提交旧密码。
+      try { await userApi.logout() } catch {
+        this.changeRequired = false
+        this.loginForm.password = ''
+        this.msg = this.$t('signin.msg.passwordUpdated')
+        return
+      }
       this.loginForm.password=this.newPassword
       this.changeRequired=false
       this.msg=''
-      await userApi.csrf()
       await this.$nextTick()
       this.submitForm()
     },
-    submitForm() {
-      this.$refs['loginForm'].validate((valid) => {
-        if (valid) {
-          this.submitting = true
-          userApi
-            .login(qs.stringify({ ...this.loginForm }), {
-              headers: {
-                accept: 'application/json',
-                'accept-language': 'UTF-8',
-                'content-type': 'application/x-www-form-urlencoded'
-              }
-            })
-            .then((res) => {
-              if (res.data.status === '401.1') {
-                this.msg = this.$t('signin.msg.badCrendential')
-                this.submitting = false
-              } else {
-                if(res.data.user.mustChangePassword){this.changeRequired=true;this.msg='';return}
-                resetProjectSession()
-                this.$store.set('user',res.data.user)
-                if(localStorage.getItem('lastUrl') || this.$store.get('lastBoard-'+res.data.user.id)){utils.afterLogin(res.data.user);return}
-                import('@/api/project').then(async({projectApi})=>{
-                  const results=(await projectApi.search({page:1,pageSize:2})).data.results
-                  if(results.length!==1){utils.afterLogin(res.data.user);return}
-                  let p=(await projectApi.getById(results[0].id)).data
-                  let s=p.sprints?.find(v=>!v.backlog&&Date.parse(v.startDate)<=Date.now()&&Date.parse(v.endDate)>=Date.now())
-                  this.$router.push('/projects/'+p.id+(s?'/boards/'+s.id:'/backlog'))
-                })
-              }
-            })
-            .catch((err) => {
-              console.error('login error', err)
-            })
-            .finally(() => {
-              this.submitting = false
-            })
-        } else {
-          return false
+    async enterProject(user) {
+      resetProjectSession()
+      this.$store.set('user', user)
+      if (localStorage.getItem('lastUrl') || this.$store.get('lastBoard-' + user.id)) {
+        return utils.afterLogin(user)
+      }
+      // 已登录，项目定位失败时仍可进入项目列表，无需再次提交密码。
+      try {
+        const options = { timeout: 6000 }
+        const filter = initialProjectFilter(this.$store.get('myProjectListPageSize'))
+        const { data: page } = await projectApi.search(filter, options)
+        if (Number(page.totalElements) === 1 && page.results.length === 1) {
+          const project = (await projectApi.getById(page.results[0].id, options)).data
+          const sprint = project.sprints?.find(s => !s.backlog && Date.parse(s.startDate) <= Date.now() && Date.parse(s.endDate) >= Date.now())
+          return withProjectEntry(user.id, String(project.id), project, () =>
+            this.$router.push('/projects/' + project.id + (sprint ? '/boards/' + sprint.id : '/backlog')))
         }
-      })
+        return withProjectEntry(user.id, 'list', page, () => this.$router.push({ name: 'MyProjects' }))
+      } catch {
+        // HTTP 错误由拦截器提示。
+      }
+      return this.$router.push({ name: 'MyProjects' })
+    },
+    async submitForm() {
+      if (this.submitting || this.changeRequired) return
+      this.submitting = true
+      this.msg = ''
+      try {
+        if (!await this.$refs.loginForm.validate().catch(() => false)) return
+        // 在等待认证时并行加载项目外框代码，认证成功后才请求项目数据。
+        import('@/components/layout/BaseLayout.vue').catch(() => {})
+        const { data } = await userApi.login(qs.stringify({ ...this.loginForm }), {
+          headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }
+        })
+        if (data?.status === '401.1') {
+          this.msg = this.$t('signin.msg.badCrendential')
+        } else if (!data?.user?.id) {
+          this.msg = this.$t('signin.msg.loginFailed')
+        } else if (data.user.mustChangePassword) {
+          this.changeRequired = true
+        } else {
+          await this.enterProject(data.user)
+        }
+      } catch (err) {
+        const timeout = ['ECONNABORTED', 'ETIMEDOUT'].includes(err?.code)
+        let key = 'loginFailed'
+        if (err?.status === 401) key = 'badCrendential'
+        else if (err?.status === 403 || err?.data?.code === 'deliverySessionChanged') key = 'expired'
+        else if (timeout) key = err.config?.url === '/api/login' ? 'loginTimeout' : 'checkTimeout'
+        else if (err?.status >= 500 || err?.code === 'ERR_NETWORK') key = 'unavailable'
+        this.msg = this.$t('signin.msg.' + key)
+      } finally {
+        this.submitting = false
+      }
     }
   }
 }
@@ -214,8 +236,8 @@ export default {
     }
 
     .alert-container {
-      margin: 8px 48px;
-      height: 30px;
+      margin: 8px 0;
+      min-height: 30px;
       padding: 10px 0;
 
       .el-alert {

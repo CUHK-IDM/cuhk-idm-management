@@ -22,6 +22,7 @@ public class PersonalTokens {
           "requirements:read",
           "design:write",
           "tasks:read",
+          "tasks:complete",
           "tasks:create",
           "progress:write",
           "startup:read",
@@ -77,7 +78,7 @@ public class PersonalTokens {
   }
 
   Set<String> available(Access.Who w, Object projectCode) {
-    var s = new LinkedHashSet<>(List.of("tasks:read", "progress:write", "files:write"));
+    var s = new LinkedHashSet<>(List.of("tasks:read", "progress:write", "tasks:complete", "files:write"));
     if ("MGL".equals(projectCode)) s.add("startup:read");
     if (access.seesRequirements(w)) s.addAll(List.of("requirements:read", "files:read"));
     if (w.pm() || w.product()) s.addAll(List.of("design:write", "tasks:create"));
@@ -110,7 +111,7 @@ public class PersonalTokens {
             || scopes.contains("requirements:read"),
         "需要需求读取权限");
     require(
-        !scopes.contains("progress:write") && !scopes.contains("tasks:create")
+        Collections.disjoint(scopes, Set.of("progress:write", "tasks:create", "tasks:complete"))
             || scopes.contains("tasks:read"),
         "需要任务读取权限");
     require(
