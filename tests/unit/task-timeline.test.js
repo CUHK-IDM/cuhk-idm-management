@@ -29,7 +29,8 @@ describe('任务动态时间轴', () => {
   })
   it('关键节点排除已撤回节点和评论，普通进展与流转分开', () => {
     const kinds = (f) => groupTimeline(events, f).flatMap((d) => d.events.map((e) => e.x.kind))
-    expect(kinds('key')).toEqual(['PROGRESS', 'TEST', 'FLOW'])
+    expect(kinds('key')).toEqual(['PROGRESS'])
+    expect(kinds('flow')).toEqual(['TEST', 'FLOW'])
     expect(kinds('progress')).toEqual(['PROGRESS', 'PROGRESS'])
     expect(groupTimeline([], 'all')).toEqual([])
     expect(groupTimeline([{ kind: 'COMMENT' }], 'key')).toEqual([])

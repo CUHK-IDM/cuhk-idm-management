@@ -476,7 +476,7 @@ revision=revision+1,updated_time=NOW(),updated_by_user_id=? WHERE id=?
             p,
             new TaskApi.TaskInput(
                 row.name(), id, row.sprintId() == null ? num(r.get("sprint_id")) : row.sprintId(), row.ownerId(), row.collaboratorIds(),
-                row.teamId(), null, row.plannedStart(), row.dueTime(), "NORMAL", null, row.criteria(), null, null, null),
+                row.teamId(), null, row.plannedStart(), row.dueTime(), "NORMAL", null, row.criteria(), null, null, null, "DEVELOPMENT"),
             true);
       } catch (com.shimi.gsf.core.exception.BaseServiceException e) {
         throw new com.shimi.gsf.core.exception.BaseServiceException(

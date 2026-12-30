@@ -41,6 +41,7 @@
     "code": "SHOP-T13",
     "revision": 3,
     "result": "PROGRESS_ADDED",
+    "progressType": "NORMAL",
     "status": "DEV",
     "progressId": "501",
     "outputIds": [

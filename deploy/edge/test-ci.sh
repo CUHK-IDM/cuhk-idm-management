@@ -35,7 +35,9 @@ if ! kill -0 "$pid" || ! curl -fsS --max-time 5 "$DELIVERY_HOST/health" >/dev/nu
   exit 1
 fi
 # The original main snapshot predates the V3 permissions and release suites.
-tests=(fixtures/seed integration/flow integration/team)
+tests=(fixtures/seed integration/flow)
+if [[ -f "$root/tests/integration/general-task.mjs" ]]; then tests+=(integration/general-task); fi
+tests+=(integration/team)
 if [[ -d "$root/gogoscrum-web-client/src/v3" || -f "$root/tests/integration/permissions.mjs" || -f "$root/tests/integration/release.mjs" ]]; then
   tests+=(integration/permissions integration/release)
   if [[ -f "$root/tests/integration/milestones.mjs" ]]; then tests+=(integration/milestones); fi

@@ -16,7 +16,7 @@ try {
   const link = launch.getByRole('link', {name:'下载百炼配置'})
   await link.waitFor()
   assert.equal(await link.getAttribute('href'), '/api' + path + '/knowledge/startup/bailian')
-  await launch.getByText('复制启动提示词').click()
+  await launch.getByText('复制本地启动提示词').click()
   await page.getByText('已复制本地启动提示词').waitFor()
   const text = await page.evaluate(() => navigator.clipboard.readText())
   assert(text.includes('/api/developer/v1' + path + '/startup/bailian'))

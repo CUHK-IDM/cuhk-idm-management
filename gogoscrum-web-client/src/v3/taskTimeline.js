@@ -14,7 +14,8 @@ export function groupTimeline(items, filter = 'all', oldest = false, now = dayjs
   const days = new Map()
   const records = items.flatMap((x, index) => {
     if (filter === 'progress' && x.kind !== 'PROGRESS') return []
-    if (filter === 'key' && !transitions.has(x.kind) && !(x.milestone_name && !x.withdrawn)) return []
+    if (filter === 'key' && !(x.kind === 'PROGRESS' && x.milestone_name && !x.withdrawn)) return []
+    if (filter === 'flow' && !transitions.has(x.kind)) return []
     const at = dayjs(x.at ?? null)
     return [{ x, at, key: x.kind + '-' + (x.id ?? x.round_id ?? index) }]
   })

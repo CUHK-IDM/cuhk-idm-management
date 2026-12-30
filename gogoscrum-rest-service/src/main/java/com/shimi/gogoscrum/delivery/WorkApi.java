@@ -51,6 +51,7 @@ public class WorkApi {
     var m = new LinkedHashMap<String, Object>();
     m.put("sprints", sprints);
     m.put("currentSprintId", current(sprints));
+    m.put("canGeneral", a.createsTask(w, null, null) || (w.formal() && w.lead()));
     m.put("projectCode", d.one("SELECT code FROM project WHERE id=?", p).get("code"));
     m.put("teams", Access.out(d.db.queryForList("SELECT id,name FROM project_team WHERE project_id=? ORDER BY name", p)));
     m.put(
@@ -142,7 +143,7 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
       args.add(keyword.trim());
     }
     where.append(" ORDER BY t.code DESC LIMIT 2000");
-    var rows = tasks.rows(p, where.toString(), args.toArray());
+    var rows = tasks.previewRows(p, where.toString(), args.toArray());
     var out = new ArrayList<Map<String, Object>>();
     for (var r : rows) {
       if (status != null && !status.isBlank() && !Arrays.asList(status.split(",")).contains("" + r.get("status"))) continue;
@@ -158,7 +159,7 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
       case "dueSoon" -> num(r.get("due_in_days")) >= 0;
       case "blocked" -> Boolean.TRUE.equals(r.get("blocked"));
       case "stale" -> num(r.get("stale_days")) > 0;
-      case "noCase" -> num(r.get("case_count")) == 0 && TaskApi.OPEN.contains("" + r.get("status"));
+      case "noCase" -> !TaskApi.general(r) && num(r.get("case_count")) == 0 && TaskApi.OPEN.contains("" + r.get("status"));
       case "risk" -> num(r.get("overdue_days")) > 0 || Boolean.TRUE.equals(r.get("blocked")) || num(r.get("stale_days")) > 0;
       default -> true;
     };
@@ -251,17 +252,20 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
     String sid = sprintId == null || sprintId.isBlank() ? current(sprints) : sprintId;
     var m = new LinkedHashMap<String, Object>();
     m.put("sprints", sprints);
-    m.put("sprintId", sid);
-    if (sid == null) {
-      m.put("tasks", List.of());
-      return m;
-    }
+    m.put("sprintId", sid == null ? "ALL" : sid);
     String where =
         "t.project_id=? AND t.type<>'REQUIREMENT' AND COALESCE(t.sub_status,'')<>'CANCELLED'"
-            + ("ALL".equals(sid) ? "" : " AND t.sprint_id=" + num(sid))
+            + (sid == null || "ALL".equals(sid) ? "" : " AND (s.backlog=1 OR t.sprint_id=" + num(sid) + ")")
             + (Boolean.TRUE.equals(allArchived) ? "" : " AND (g.stage<>'DONE' OR t.archived_at IS NULL OR t.archived_at>=DATE_SUB(NOW(),INTERVAL 7 DAY))")
             + " ORDER BY t.priority='CRITICAL' DESC,t.due_time IS NULL,t.due_time,t.code";
-    m.put("tasks", tasks.rows(p, where, p));
+    var cards = tasks.previewRows(p, where, p);
+    for (var card : cards) {
+      boolean participant = Access.is(card.get("owner_id"), w.user())
+          || ((List<?>) card.get("collaborator_ids")).contains(String.valueOf(w.user()));
+      card.put("can_finish", TaskApi.general(card) && Set.of("TODO", "DEV").contains(card.get("status"))
+          && w.formal() && (w.pm() || !w.restricted() || participant));
+    }
+    m.put("tasks", cards);
     m.put("canCreate", a.createsTask(w, null, null) || (w.formal() && (w.lead() || w.product())));
     m.put("teams", Access.out(d.db.queryForList("SELECT id,name FROM project_team WHERE project_id=? ORDER BY name", p)));
     return m;
@@ -306,7 +310,10 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
             + " FROM issue JOIN project p ON p.id=issue.project_id WHERE project_id=? AND type='REQUIREMENT'",
         p);
     metrics.putAll(Access.out(req));
+    metrics.put("generalTotal", all.stream().filter(TaskApi::general).count());
+    metrics.put("generalDone", all.stream().filter(t -> TaskApi.general(t) && "ARCHIVED".equals(t.get("status"))).count());
     o.put("metrics", Access.out(metrics));
+    o.put("activity", recentActivity(p, null));
     // ③ 风险与待办
     var risks = new ArrayList<Map<String, Object>>();
     for (var t : all) {
@@ -315,7 +322,7 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
       if (Boolean.TRUE.equals(t.get("blocked"))) risks.add(risk("BLOCKED", 3, t, "存在未解除的阻塞"));
       if ("WAIT_ARCHIVE".equals(s)) risks.add(risk("WAIT_ARCHIVE", 2, t, "测试已通过，等待归档"));
       if ("WAIT_TEST".equals(s) && waited(t) >= 2) risks.add(risk("WAIT_TEST", 4, t, "待测试 " + waited(t) + " 天，测试人：" + t.get("tester_name")));
-      if (num(t.get("case_count")) == 0 && Set.of("TODO", "DEV").contains(s) && num(t.get("due_in_days")) >= 0)
+      if (!TaskApi.general(t) && num(t.get("case_count")) == 0 && Set.of("TODO", "DEV").contains(s) && num(t.get("due_in_days")) >= 0)
         risks.add(risk("NO_CASE", 5, t, "没有测试用例，即将到期；创建者：" + t.get("creator_name")));
       if (num(t.get("stale_days")) > 0) risks.add(risk("STALE", 6, t, t.get("stale_days") + " 个工作日无进展"));
     }
@@ -425,14 +432,16 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
       @PathVariable long p,
       @RequestParam(required = false) String sprintId,
       @RequestParam(required = false) Long teamId,
-      @RequestParam(required = false) Long ownerId) {
+      @RequestParam(required = false) Long ownerId,
+      @RequestParam(required = false) Long afterId) {
     var w = a.read(p);
     allow(a.seesRequirements(w));
     boolean leadOnly = !(w.admin() || w.pm() || w.product());
+    // 总览默认覆盖全部迭代。按 ID 续读批次，避免较大的项目丢失后续任务。
     var where = new StringBuilder("t.project_id=? AND t.type<>'REQUIREMENT' AND COALESCE(t.sub_status,'')<>'CANCELLED'");
     var args = new ArrayList<Object>(List.of(p));
     if (sprintId != null && !sprintId.isBlank() && !"ALL".equals(sprintId)) {
-      where.append(" AND t.sprint_id=?");
+      where.append(" AND (s.backlog=1 OR t.sprint_id=?)");
       args.add(num(sprintId));
     }
     if (teamId != null) {
@@ -443,11 +452,18 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
       where.append(" AND t.owner_id=?");
       args.add(ownerId);
     }
-    where.append(" ORDER BY COALESCE(t.planned_start,t.created_time),t.code LIMIT 301");
-    var list = tasks.rows(p, where.toString(), args.toArray());
+    if (afterId != null) {
+      where.append(" AND t.id>?");
+      args.add(afterId);
+    }
+    where.append(" ORDER BY t.id LIMIT 301");
+    var list = tasks.previewRows(p, where.toString(), args.toArray());
     var o = new LinkedHashMap<String, Object>();
     o.put("truncated", list.size() > 300);
-    if (list.size() > 300) list = list.subList(0, 300);
+    if (list.size() > 300) {
+      list = list.subList(0, 300);
+      o.put("nextAfterId", "" + list.getLast().get("id"));
+    }
     var ids = list.stream().map(t -> "" + t.get("id")).toList();
     var nodes = new HashMap<String, List<Map<String, Object>>>();
     var points = new HashMap<String, List<Map<String, Object>>>();
@@ -459,8 +475,8 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
           "SELECT issue_id,id,name,planned_date,done_at FROM issue_milestone WHERE issue_id IN (" + in + ") ORDER BY planned_date", idArgs)))
         nodes.computeIfAbsent("" + x.get("issue_id"), k -> new ArrayList<>()).add(x);
       for (var x : Access.out(d.db.queryForList(
-          "SELECT x.issue_id,x.created_at,LEFT(x.content,50) content,u.nickname FROM issue_progress x LEFT JOIN user u ON u.id=x.author_id"
-              + " WHERE x.kind='PROGRESS' AND x.withdrawn_at IS NULL AND x.issue_id IN (" + in + ") ORDER BY x.created_at", idArgs)))
+          "SELECT x.issue_id,x.created_at,x.milestone_id,LEFT(x.content,120) content,u.nickname FROM issue_progress x LEFT JOIN user u ON u.id=x.author_id"
+              + " WHERE x.kind='PROGRESS' AND x.withdrawn_at IS NULL AND x.issue_id IN (" + in + ") ORDER BY x.created_at,x.id", idArgs)))
         points.computeIfAbsent("" + x.get("issue_id"), k -> new ArrayList<>()).add(x);
       for (var x : Access.out(d.db.queryForList(
           "SELECT issue_id,round_no,concluded_at FROM issue_test_round WHERE conclusion='FAIL' AND issue_id IN (" + in + ")", idArgs)))
@@ -476,7 +492,9 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
       rows.add(m);
     }
     o.put("tasks", rows);
-    o.put("requirements", requirementProgress(p, leadOnly));
+    if (afterId != null && afterId > 0) return o;
+    if (afterId == null) o.put("requirements", requirementProgress(p, leadOnly));
+    o.put("project", Access.out(d.one("SELECT start_date,end_date,created_time FROM project WHERE id=?",p)));
     o.put("sprints", sprints(p));
     o.put("teams", Access.out(d.db.queryForList("SELECT id,name FROM project_team WHERE project_id=? ORDER BY name", p)));
     // 项目推进事件（会议/评审/里程碑等）
@@ -500,6 +518,27 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
       WHERE h.project_id=? AND h.author_id=? AND h.kind='PROGRESS' AND h.withdrawn_at IS NULL
         AND t.type<>'REQUIREMENT' AND COALESCE(t.sub_status,'')<>'CANCELLED'
       """;
+
+  // 总览仅展示任务事件。个人页沿用本人负责、协助、创建或测试的范围。
+  private List<Map<String, Object>> recentActivity(long p, Long user) {
+    return Access.out(d.db.queryForList("""
+      SELECT kind, issue_id, task_name, actor_name, content, at FROM (
+        SELECT x.kind,x.issue_id,t.name task_name,u.nickname actor_name,LEFT(x.content,120) content,x.created_at at,
+               x.id event_id, 0 finished
+        FROM issue_progress x JOIN issue t ON t.id=x.issue_id AND t.project_id=x.project_id
+        LEFT JOIN user u ON u.id=x.author_id
+        WHERE t.project_id=? AND t.type<>'REQUIREMENT' AND x.withdrawn_at IS NULL
+          AND (? IS NULL OR t.owner_id=? OR t.tester_id=? OR t.created_by_user_id=?
+            OR EXISTS(SELECT 1 FROM issue_collaborator c WHERE c.issue_id=t.id AND c.user_id=?))
+        UNION ALL
+        SELECT 'FLOW',h.issue_id,t.name,u.nickname,LEFT(h.note,120),h.created_at,h.id,h.new_stage='DONE'
+        FROM issue_stage_history h JOIN issue t ON t.id=h.issue_id AND t.type<>'REQUIREMENT'
+        LEFT JOIN user u ON u.id=h.actor
+        WHERE t.project_id=? AND (? IS NULL OR t.owner_id=? OR t.tester_id=? OR t.created_by_user_id=?
+            OR EXISTS(SELECT 1 FROM issue_collaborator c WHERE c.issue_id=t.id AND c.user_id=?))
+      ) x ORDER BY at DESC,issue_id DESC,finished DESC,event_id DESC LIMIT 20
+      """, p,user,user,user,user,user,p,user,user,user,user,user));
+  }
 
   @GetMapping("/projects/{p}/my-work/progress")
   public List<Map<String,Object>> myProgress(@PathVariable long p, @RequestParam(defaultValue="1") int page) {
@@ -566,7 +605,7 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
     o.put("progressCount", d.db.queryForObject("SELECT COUNT(*) " + MY_PROGRESS, Integer.class, p,u));
     // 每项任务只计一次，测试完成以本人执行且本轮已出结论为准。
     o.put("completed", Access.out(d.db.queryForList("""
-        SELECT t.id,CONCAT(p.code,'-',t.code) code,t.name,
+        SELECT t.id,CONCAT(p.code,'-',t.code) code,t.name,t.task_mode,
           IF(g.stage='DONE',t.archived_at,NULL) archived_at,x.tested_at,x.rounds,
           COALESCE(h.progress_count,0) progress_count,h.last_submitted_at,
           GREATEST(COALESCE(x.tested_at,t.archived_at),COALESCE(t.archived_at,x.tested_at)) completed_at
@@ -598,24 +637,7 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
                       + " OR (r.requirement_status='REVIEWING' AND r.review_user_id=?)) ORDER BY r.design_due",
                   p, u, u)));
     } else o.put("requirements", List.of());
-    o.put(
-        "activity",
-        Access.out(
-            d.db.queryForList(
-                """
-SELECT * FROM (
- SELECT 'PROGRESS' kind,x.issue_id,t.name task_name,u.nickname actor_name,LEFT(x.content,120) content,x.created_at at
- FROM issue_progress x JOIN issue t ON t.id=x.issue_id LEFT JOIN user u ON u.id=x.author_id
- WHERE t.project_id=? AND x.withdrawn_at IS NULL AND (t.owner_id=? OR t.tester_id=? OR t.created_by_user_id=?
-   OR EXISTS(SELECT 1 FROM issue_collaborator c WHERE c.issue_id=t.id AND c.user_id=?))
- UNION ALL
- SELECT 'FLOW',h.issue_id,t.name,u.nickname,LEFT(h.note,120),h.created_at
- FROM issue_stage_history h JOIN issue t ON t.id=h.issue_id AND t.type<>'REQUIREMENT' LEFT JOIN user u ON u.id=h.actor
- WHERE t.project_id=? AND (t.owner_id=? OR t.tester_id=? OR t.created_by_user_id=?
-   OR EXISTS(SELECT 1 FROM issue_collaborator c WHERE c.issue_id=t.id AND c.user_id=?))
-) x ORDER BY at DESC LIMIT 20
-""",
-                p, u, u, u, u, p, u, u, u, u)));
+    o.put("activity", recentActivity(p, u));
     o.put("roles", w.roles());
     return o;
   }

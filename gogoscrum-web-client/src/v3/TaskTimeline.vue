@@ -22,7 +22,8 @@ const count = computed(() => days.value.reduce((n, day) => n + day.events.length
 const filters = [
   { label: '全部', value: 'all' },
   { label: '进展', value: 'progress' },
-  { label: '关键节点', value: 'key' }
+  { label: '关键节点', value: 'key' },
+  { label: '流程记录', value: 'flow' }
 ]
 const form = reactive({ kind: 'PROGRESS', content: '', milestoneId: '', files: [], outputs: [] })
 const sending = ref(false)
@@ -81,6 +82,7 @@ const labels = { GITHUB: '关联 GitHub 提交', PROGRESS: '提交进展', COMME
 function eventLabel(x) {
   if (x.withdrawn) return '已撤回' + (x.kind === 'COMMENT' ? '评论' : '进展')
   if (x.kind === 'COMMENT' && x.legacy) return '评论（旧版）'
+  if (x.kind === 'PROGRESS') return x.milestone_name ? '关键节点' : '普通进展'
   if (x.kind === 'FLOW') {
     if (!x.from || x.from === x.to) return x.note || STAGE[x.to] || labels.FLOW
     return (STAGE[x.from] || x.from) + ' → ' + (STAGE[x.to] || x.to)
@@ -120,7 +122,7 @@ const valueText = (x, v) => (x.field === 'due_time' && v ? full(v) : v || '（�
           </el-form-item>
           <div class="row">
             <el-form-item v-if="form.kind === 'PROGRESS' && openNodes.length" label="完成节点">
-              <el-select v-model="form.milestoneId" clearable placeholder="选择后该节点标记为已完成" style="width: 240px">
+              <el-select v-model="form.milestoneId" clearable placeholder="普通进展（选中节点即完成）" style="width: 260px">
                 <el-option v-for="m in openNodes" :key="m.id" :label="m.name + '（计划 ' + m.planned_date + '）'" :value="m.id" />
               </el-select>
             </el-form-item>
@@ -144,7 +146,7 @@ const valueText = (x, v) => (x.field === 'due_time' && v ? full(v) : v || '（�
       <el-button link type="primary" @click="load">重新加载</el-button>
     </div>
     <el-skeleton v-if="loading && !items.length" :rows="4" animated />
-    <el-empty v-else-if="!failed && !count" :description="items.length ? '没有符合筛选条件的记录' : '还没有记录'" :image-size="60">
+    <el-empty v-else-if="!failed && !count" :description="filter === 'key' ? '尚未达成关键节点。提交进展时选择已完成的计划节点即可记录。' : items.length ? '没有符合筛选条件的记录' : '还没有记录'" :image-size="60">
       <el-button v-if="items.length" link type="primary" @click="filter = 'all'">查看全部</el-button>
     </el-empty>
     <div v-else class="trail">

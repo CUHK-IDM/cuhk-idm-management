@@ -33,7 +33,8 @@ try {
   await owner.goBack()
   await linkRow(owner).waitFor()
   await owner.goto(base + 'doc/' + doc.id)
-  await owner.locator('.filter-row .el-button .el-icon').last().click()
+  // 作者权限返回前只有返回按钮，等待编辑按钮出现再点击。
+  await owner.locator('.project-doc-content .filter-row .left-part .el-button').nth(1).click()
   await owner.locator('.title-input input').waitFor()
   const reader = await session(2)
   await reader.goto(url)

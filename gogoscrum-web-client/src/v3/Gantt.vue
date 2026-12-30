@@ -1,355 +1,375 @@
 <script setup>
-// 甘特图（9.1 ②）：按需求分组，支持展开/折叠；项目推进事件行；只读，不支持拖拽改期。
-import { ref, computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import dayjs from 'dayjs'
-import { STATUS, day, full, codeLabel } from './core'
+import { codeLabel, plain, STATUS } from './core'
+import { kinds } from './milestones'
+import { anchoredScroll, arrangeEvents, clamp, clusterMarks, projectPeriod } from './projectTimeline'
 
-const props = defineProps({
-  tasks:        { type: Array, default: () => [] },
-  requirements: { type: Array, default: () => [] },
-  events:       { type: Array, default: () => [] },
-  scale:        { type: String, default: 'week' },
+const props = defineProps({ data:Object, tasks:Array, events:Array, root:String })
+const emit = defineEmits(['open','open-event'])
+const scroller = ref(null)
+const leftHeader = ref(null)
+const width = ref(780)
+const left = ref(0)
+const range = computed(() => projectPeriod(props.data))
+const step = ref(36)
+const fit = computed(() => width.value / range.value.days)
+const scale = computed(() => Math.max(fit.value,step.value))
+const extent = computed(() => Math.round(scale.value*range.value.days))
+const dayNo = date => dayjs(date).startOf('day').diff(range.value.first,'day')
+const midpoint = date => (dayNo(date)+0.5)*scale.value
+const todayX = computed(() => midpoint(props.data.today))
+const visibleToday = computed(() => todayX.value >= 0 && todayX.value <= extent.value)
+const stamp = n => range.value.first.add(n,'day')
+const startIndex = computed(() => Math.max(0, Math.floor(left.value / scale.value)))
+const endIndex = computed(() => Math.min(range.value.days-1, Math.ceil((left.value+width.value)/scale.value)-1))
+const heading = computed(() => {
+  const a = stamp(startIndex.value), b = stamp(endIndex.value)
+  return a.format('YYYY年M月D日') + ' – ' + b.format(a.year()===b.year() ? 'M月D日' : 'YYYY年M月D日')
 })
-const emit = defineEmits(['open', 'openEvent'])
-
-const ROW = 34
-const px = computed(() => ({ day: 96, week: 32, month: 8 }[props.scale] ?? 32))
-
-const start = (t) => dayjs(t.planned_start || t.created_time).startOf('day')
-const end   = (t) => {
-  // 实际完成时间优先，其次截止时间，再次计划开始，最后创建
-  if (t.archived_at) return dayjs(t.archived_at)
-  return dayjs(t.due_time || t.planned_start || t.created_time)
+const scrollTo = x => {
+  if (!scroller.value) return
+  scroller.value.scrollLeft = clamp(x,0,Math.max(0,extent.value-width.value))
+  onScroll()
 }
-
-const range = computed(() => {
-  const today = dayjs().startOf('day')
-  let a = today.subtract(props.scale === 'day' ? 2 : 3, 'day')
-  let b = today.add(props.scale === 'day' ? 14 : 10, 'day')
-  for (const t of props.tasks) {
-    if (start(t).isBefore(a)) a = start(t)
-    if (end(t).isAfter(b)) b = end(t)
-    if (t.baseline_due && dayjs(t.baseline_due).isAfter(b)) b = dayjs(t.baseline_due)
+const onScroll = () => { left.value = scroller.value.scrollLeft }
+function today() { scrollTo(todayX.value-width.value*0.6) }
+const presets = {日:92,周:36,月:10}
+const selected = computed(() => step.value === 0 ? '全程' : step.value >= 64 ? '日' : step.value >= 21 ? '周' : '月')
+async function zoom(value, anchor = width.value/2) {
+  const before = scale.value
+  const x = left.value
+  step.value = value
+  const after = scale.value
+  await nextTick()
+  scrollTo(anchoredScroll(x, anchor, before, after))
+}
+function increment(factor) {
+  const next = scale.value*factor
+  if (next <= fit.value) return zoom(0)
+  zoom(clamp(next, Math.min(fit.value,1), Math.max(168,fit.value*1.5)))
+}
+let drag
+const dragging = ref(false)
+function down(e) {
+  if (e.button!==0 || e.pointerType==='touch' || e.clientX < leftHeader.value.getBoundingClientRect().right) return
+  drag = {x:e.clientX,left:left.value,id:e.pointerId}
+}
+function move(e) {
+  if (!drag || e.pointerId!==drag.id || !(e.buttons & 1)) return
+  const dx = e.clientX - drag.x
+  if (!dragging.value && Math.abs(dx)<4) return
+  if (!dragging.value) scroller.value.setPointerCapture(e.pointerId)
+  dragging.value = true
+  scrollTo(drag.left-dx)
+}
+let stopClick = false
+function up() {
+  if (dragging.value) {
+    stopClick = true
+    setTimeout(()=>{stopClick=false},0)
   }
-  for (const e of props.events) {
-    const d = dayjs(e.planned_date)
-    if (d.isBefore(a)) a = d
-    if (d.isAfter(b)) b = d
-  }
-  a = a.subtract(1, 'day').startOf('day')
-  b = b.add(3, 'day').startOf('day')
-  const cap = { day: 90, week: 400, month: 730 }[props.scale] ?? 400
-  return { a, days: Math.min(b.diff(a, 'day') + 1, cap) }
+  drag = null
+  dragging.value = false
+}
+function click(e) {
+  if (stopClick) {e.preventDefault();e.stopPropagation()}
+}
+let observer
+function measure() {
+  width.value = Math.max(60,scroller.value.clientWidth-leftHeader.value.offsetWidth)
+}
+onMounted(async () => {
+  observer = new ResizeObserver(measure)
+  observer.observe(scroller.value)
+  observer.observe(leftHeader.value)
+  measure()
+  await nextTick()
+  if (scroller.value) today()
+})
+onBeforeUnmount(() => observer?.disconnect())
+watch(() => range.value.first.valueOf(),(start,old) => {
+  const offset = dayjs(old).diff(dayjs(start),'day')*scale.value
+  const x = left.value + offset
+  nextTick(() => scrollTo(x))
 })
 
-const x = (v) => (dayjs(v).diff(range.value.a, 'minute') / 1440) * px.value
-const days = computed(() => Array.from({ length: range.value.days }, (_, i) => range.value.a.add(i, 'day')))
-const width = computed(() => range.value.days * px.value)
-
+// 仅绘制可见范围附近的表头刻度。滚动及放大多年项目时，不按任务重复生成每日网格。
+const stride = computed(() => scale.value>=24 ? 1 : scale.value>=7 ? 7 : Math.ceil(58/scale.value/7)*7)
+const ticks = computed(() => {
+  const out = []
+  const gap = stride.value
+  const first = Math.max(0, Math.floor(startIndex.value/gap-1)*gap)
+  for (let n=first; n<=Math.min(range.value.days-1,endIndex.value+gap); n+=gap) {
+    const d = stamp(n)
+    out.push({ n, text:gap===1 ? d.format('D') : d.format('M/D'), week:'日一二三四五六'[d.day()],
+      weekend:gap===1 && [0,6].includes(d.day()), today:gap===1 && d.isSame(props.data.today,'day'),
+      width:Math.min(gap,range.value.days-n)*scale.value })
+  }
+  return out
+})
 const months = computed(() => {
   const out = []
-  days.value.forEach((d, i) => {
-    const key = d.format('YYYY年M月')
-    if (!out.length || out[out.length - 1].key !== key)
-      out.push({ key, left: i * px.value, width: 0 })
-    out[out.length - 1].width += px.value
-  })
-  return out
-})
-const weeks = computed(() => {
-  if (props.scale !== 'day') return []
-  const out = []
-  days.value.forEach((d, i) => {
-    if (d.day() === 1 || i === 0) out.push({ key: d.format('M月D日') + ' 周', left: i * px.value, width: 0 })
-    out[out.length - 1].width += px.value
-  })
-  return out
-})
-
-const todayX = computed(() => x(dayjs()))
-const isWeekend = (d) => d.day() === 0 || d.day() === 6
-const WEEKDAY = ['日','一','二','三','四','五','六']
-
-// 展开/折叠状态（key = requirement_id 或 ''，默认全展开）
-const collapsed = ref(new Set())
-const toggle = (k) => {
-  if (collapsed.value.has(k)) collapsed.value.delete(k)
-  else collapsed.value.add(k)
-  collapsed.value = new Set(collapsed.value) // trigger reactivity
-}
-
-// 分组：包含所有需求（含已完成），无任务的需求也显示
-const groups = computed(() => {
-  const reqMap = new Map(props.requirements.map((r) => [r.id, r]))
-  const taskMap = new Map()
-  for (const t of props.tasks) {
-    const k = t.requirement_id || ''
-    if (!taskMap.has(k)) taskMap.set(k, [])
-    taskMap.get(k).push(t)
-  }
-  const out = []
-  // 有需求的分组（按需求顺序）
-  for (const r of props.requirements) {
-    const tasks = taskMap.get(r.id) || []
-    out.push({ id: r.id, name: r.name, code: r.code ? codeLabel(r.code, 'REQUIREMENT') : '', status: r.status, done: r.done, total: r.total, due_time: r.due_time, tasks })
-  }
-  // 无需求的内部安排
-  if (taskMap.has('')) out.push({ id: '', name: '内部安排', code: '', status: null, done: null, total: null, due_time: null, tasks: taskMap.get('') })
-  return out
-})
-
-const lines = computed(() => {
-  const out = []
-  for (const g of groups.value) {
-    const isCollapsed = collapsed.value.has(g.id)
-    out.push({ type: 'group', g, collapsed: isCollapsed })
-    if (!isCollapsed) for (const t of g.tasks) out.push({ type: 'task', t })
+  const unit = scale.value*30 < 68 ? 'year':'month'
+  let d = stamp(startIndex.value).startOf(unit)
+  while (!d.isAfter(stamp(endIndex.value))) {
+    const next = d.add(1,unit)
+    const a = Math.max(0,dayNo(d))*scale.value
+    const b = Math.min(range.value.days,dayNo(next))*scale.value
+    out.push({x:a,w:b-a,label:d.format(unit==='month' ? 'YYYY年M月':'YYYY年')})
+    d = next
   }
   return out
 })
+const fmt = d => dayjs(d).format('M/D')
+const eventWidth = computed(() => Math.min(extent.value,width.value,clamp(scale.value*4.5,182,244)))
+const layout = computed(() => arrangeEvents(props.events.map(e=>({e,x:midpoint(e.date)})),extent.value,eventWidth.value))
+const visibleLanes = computed(() => layout.value.cards.reduce((n,c) =>
+  c.left+eventWidth.value > left.value && c.left < left.value+width.value ? Math.max(n,c.lane+1) : n, 0))
+const eventIndex = ref(0)
+function nearest() {
+  const center = left.value+width.value/2
+  const cards = layout.value.cards
+  eventIndex.value = cards.reduce((best,c,i) => Math.abs(c.x-center)<Math.abs(cards[best].x-center) ? i : best,0)
+  goEvent(0)
+}
+function goEvent(dir) {
+  const cards = layout.value.cards
+  if (!cards.length) return
+  eventIndex.value = (eventIndex.value+dir+cards.length)%cards.length
+  scrollTo(cards[eventIndex.value].x-width.value/2)
+  scroller.value.querySelectorAll('.event-row')[eventIndex.value]?.focus({preventScroll:true})
+}
 
-const bar = (t) => {
-  const l = x(start(t))
-  const e = x(end(t))
-  const isArchived = t.sub_status === 'ARCHIVED'
-  return {
-    left: l + 'px',
-    width: Math.max(px.value * 0.6, e - l) + 'px',
-    background: STATUS[t.status]?.color,
-    opacity: isArchived ? 0.65 : 1,
+const color = s => s==='ARCHIVED' ? '#16967b' : s==='TODO' ? '#78869d' : STATUS[s]?.color
+const rows = computed(() => props.tasks.map(t => {
+  const start = t.planned_start || t.created_time
+  const end = t.archived_at || t.due_time || (t.status==='DEV' ? props.data.today : start)
+  const from = Math.min(dayNo(start),dayNo(end))
+  const to = Math.max(from,dayNo(end))
+  const x = from*scale.value
+  const w = Math.max(5,(to-from+1)*scale.value)
+  const marks = [
+    ...t.nodes.map(m=>({kind:'node',x:midpoint(m.done_at || m.planned_date),name:m.name,done:!!m.done_at,
+      label:(m.done_at?'完成 ':'计划 ')+fmt(m.done_at || m.planned_date)+' · '+m.name})),
+    ...t.points.filter(p=>!p.milestone_id).map(p=>({kind:'progress',x:midpoint(p.created_at),
+      label:fmt(p.created_at)+' '+(p.nickname||'')+' · '+plain(p.content)})),
+    ...t.fails.map(f=>({kind:'fail',x:midpoint(f.concluded_at),label:fmt(f.concluded_at)+' · 第 '+f.round_no+' 轮测试不通过'}))
+  ]
+  const last = t.points.at(-1)
+  const summary = last ? plain(last.content) : plain(t.description_preview)
+  return { t, x, w, from, to, start, end, summary, last,
+    status:t.status==='ARCHIVED'?'已完成':STATUS[t.status]?.name,
+    marks:clusterMarks(marks,scale.value<21?26:18),
+    baseline:t.baseline_due && t.due_time && !dayjs(t.baseline_due).isSame(t.due_time,'day') ? midpoint(t.baseline_due):null }
+}).sort((a,b)=>b.from-a.from || a.t.seq-b.t.seq))
+// 浏览较早日期时先列出与窗口相交的任务，保留全部记录及原有相对顺序。
+const ordered = computed(() => {
+  const onScreen = [], outside = []
+  for (const row of rows.value) {
+    const list = row.from<=endIndex.value && row.to>=startIndex.value ? onScreen : outside
+    list.push(row)
   }
+  return onScreen.concat(outside)
+})
+const labelPosition = row => {
+  const start = Math.max(left.value+8,Math.min(row.x+7,left.value+width.value-200))
+  return {left:start+'px',maxWidth:Math.max(20,Math.min(480,left.value+width.value-start-10))+'px'}
 }
-const lateBar = (t) => {
-  if (t.sub_status === 'ARCHIVED' || !(t.overdue_days > 0)) return null
-  const l = x(end(t))
-  return { left: l + 'px', width: Math.max(2, todayX.value - l) + 'px' }
-}
-const groupSpan = (g) => {
-  if (!g.tasks.length) {
-    // 无任务：用需求截止时间画一个占位条
-    if (g.due_time) {
-      const l = x(dayjs().subtract(1, 'day'))
-      const r = x(dayjs(g.due_time))
-      return { left: l + 'px', width: Math.max(4, r - l) + 'px' }
-    }
-    return null
-  }
-  const s = Math.min(...g.tasks.map((t) => x(start(t))))
-  const e = Math.max(...g.tasks.map((t) => x(end(t))))
-  return { left: s + 'px', width: Math.max(4, e - s) + 'px' }
-}
-
-// 折叠时：在需求行右侧显示完成情况
-const groupProgress = (g) => {
-  if (!g.total) return ''
-  return g.done + '/' + g.total + ' 已完成'
-}
-
-// 事件类型样式
-const EVENT_ICON  = { MEETING: '会', REVIEW: '评', MILESTONE: '里', RELEASE: '发', OTHER: '·' }
-const EVENT_COLOR = { MEETING: '#4a90d9', REVIEW: '#9b59b6', MILESTONE: '#e67e22', RELEASE: '#27ae60', OTHER: '#7f8c8d' }
-
-// 悬停卡片
-const hover = ref(null)
-const hoverEvent = ref(null)
-const pos = ref({ x: 0, y: 0 })
-function enter(e, t) { hover.value = t; hoverEvent.value = null; move(e) }
-function enterEvent(e, ev) { hoverEvent.value = ev; hover.value = null; move(e) }
-function move(e) { pos.value = { x: Math.min(e.clientX + 14, window.innerWidth - 300), y: e.clientY + 14 } }
+function locate(row) {scrollTo(row.x + Math.min(row.w/2,width.value*0.28)-width.value/2)}
 </script>
 
 <template>
-  <div class="gantt">
-    <!-- 左侧标签列 -->
-    <div class="left">
-      <div class="lhead">需求 / 任务</div>
-      <div v-if="events.length" class="lrow lrow-events">
-        <span>项目事件</span><span class="n">{{ events.length }}</span>
+  <section class="gantt">
+    <div class="bar-tools">
+      <h3>项目时间线</h3>
+      <div class="nav">
+        <button aria-label="上一段" title="上一段" @click="scrollTo(left-width*.8)"><el-icon><ArrowLeft/></el-icon></button>
+        <span>{{ heading }}</span>
+        <button aria-label="下一段" title="下一段" @click="scrollTo(left+width*.8)"><el-icon><ArrowRight/></el-icon></button>
       </div>
-      <div v-for="(l, i) in lines" :key="i" class="lrow" :class="[l.type, { done: l.type === 'group' && l.g.status === 'DONE' }]">
-        <template v-if="l.type === 'group'">
-          <span class="toggle" @click.stop="toggle(l.g.id)">{{ l.collapsed ? '▶' : '▼' }}</span>
-          <b :title="l.g.name" class="gname">{{ l.g.code ? l.g.code + ' ' : '' }}{{ l.g.name }}</b>
-          <span class="n">{{ l.collapsed ? groupProgress(l.g) || l.g.tasks.length : l.g.tasks.length }}</span>
-        </template>
-        <template v-else>
-          <a href="javascript:;" :title="l.t.name" @click="emit('open', l.t)">
-            <span class="tcode">{{ codeLabel(l.t.code, 'TASK') }}</span> {{ l.t.name }}
-          </a>
-          <span class="owner">{{ l.t.owner_name }}</span>
-        </template>
+      <div class="controls">
+        <button @click="today">回到今天</button>
+        <div class="presets">
+          <button v-for="(value,name) in presets" :key="name" :aria-pressed="name===selected" @click="zoom(value)">{{ name }}</button>
+          <button :aria-pressed="selected==='全程'" @click="zoom(0)">全程</button>
+        </div>
+        <button class="zoom-step" aria-label="缩小时间刻度" @click="increment(.75)">−</button>
+        <button class="zoom-step" aria-label="放大时间刻度" @click="increment(1.33)">+</button>
       </div>
     </div>
-
-    <!-- 右侧画布 -->
-    <div class="right">
-      <div class="canvas" :style="{ width: width + 'px' }">
-        <!-- 表头 -->
-        <div class="thead">
-          <div class="months">
-            <span v-for="m in (scale === 'day' ? weeks : months)" :key="m.key"
-                  :style="{ left: m.left + 'px', width: m.width + 'px' }">{{ m.key }}</span>
+    <div class="key">
+      <span><i class="p-dot"/>普通进展</span>
+      <span><i class="p-node"/>计划节点</span>
+      <span><i class="p-node filled"/>已达成</span>
+      <span><i class="p-end"/>实际完成</span>
+      <span v-if="tasks.some(t=>t.fails.length)" class="fail">× 测试未通过</span>
+      <small>左右拖动平移 · 滚轮上下滚动 · 右上角 − / + 缩放</small>
+    </div>
+    <div ref="scroller" tabindex="0" class="scroll" :class="{dragging}" aria-label="项目时间线，左右方向键平移"
+      :style="{'--track':extent+'px','--tick':stride*scale+'px','--today':todayX+'px'}"
+      @scroll.passive="onScroll" @pointerdown="down" @pointermove="move" @pointerup="up"
+      @pointercancel="up" @lostpointercapture="up" @click.capture="click"
+      @keydown.left.self.prevent="scrollTo(left-120)" @keydown.right.self.prevent="scrollTo(left+120)">
+      <div class="sheet">
+        <div class="r calendar">
+          <div ref="leftHeader" class="side">
+            <b>任务与事件</b>
+            <span>{{ tasks.length }} 项任务 · {{ events.length }} 个事件</span>
           </div>
-          <div class="days">
-            <span v-for="(d, i) in days" :key="i"
-                  :class="{ we: isWeekend(d) }"
-                  :style="{ left: i * px + 'px', width: px + 'px' }">
-              <template v-if="scale === 'day'">
-                <span class="ddate">{{ d.date() }}</span>
-                <span class="dwd">{{ WEEKDAY[d.day()] }}</span>
-              </template>
-              <template v-else>
-                {{ scale === 'week' || d.date() === 1 || d.day() === 1 ? d.date() : '' }}
-              </template>
+          <div class="axis">
+            <div v-for="m in months" :key="m.x" class="month" :style="{left:m.x+'px',width:m.w+'px'}">
+              <b :style="{marginLeft:Math.max(0,left-m.x)+'px'}">{{ m.label }}</b>
+            </div>
+            <span v-for="d in ticks" :key="d.n" class="tick" :class="{weekend:d.weekend,current:d.today}" :style="{left:d.n*scale+'px',width:d.width+'px'}">
+              {{ d.text }} <small v-if="scale>=60">周{{d.week}}</small>
             </span>
+            <span v-if="visibleToday" class="today">今天</span>
           </div>
         </div>
-
-        <!-- 画布主体 -->
-        <div class="body" :style="{ height: (events.length ? 36 : 0) + lines.length * ROW + 'px' }">
-          <template v-if="scale !== 'month'">
-            <i v-for="(d, i) in days" v-show="isWeekend(d)" :key="'we'+i"
-               class="we-col" :style="{ left: i * px + 'px', width: px + 'px' }" />
-          </template>
-          <i class="today" :style="{ left: todayX + 'px' }" title="今天" />
-
-          <!-- 项目推进事件行 -->
-          <div v-if="events.length" class="brow brow-events">
-            <div v-for="ev in events" :key="ev.id"
-                 class="ev-pin" :class="{ done: ev.done_at }"
-                 :style="{ left: x(dayjs(ev.planned_date).hour(12)) - 10 + 'px' }"
-                 @mouseenter="enterEvent($event, ev)" @mousemove="move" @mouseleave="hoverEvent = null"
-                 @click="emit('openEvent', ev)">
-              <span :style="{ background: EVENT_COLOR[ev.event_type] || '#888' }">{{ EVENT_ICON[ev.event_type] || '·' }}</span>
+        <div v-if="events.length" class="r events" :style="{height:Math.max(90,visibleLanes*78+14)+'px'}">
+          <div class="side event-title">
+            <b><el-icon><Flag/></el-icon>项目事件 <em>{{ events.length }}</em></b>
+            <div><button title="首个事件" @click="eventIndex=0;goEvent(0)">最早</button>
+              <button title="上个事件" @click="goEvent(-1)"><el-icon><ArrowLeft/></el-icon></button>
+              <button title="下个事件" @click="goEvent(1)"><el-icon><ArrowRight/></el-icon></button>
+              <button title="最后一个事件" @click="eventIndex=events.length-1;goEvent(0)">最新</button>
             </div>
           </div>
-
-          <!-- 需求/任务行 -->
-          <div v-for="(l, i) in lines" :key="i"
-               class="brow" :class="[l.type, { done: l.type === 'group' && l.g.status === 'DONE' }]"
-               :style="{ top: (events.length ? 36 : 0) + i * ROW + 'px' }">
-            <!-- 需求行：折叠时显示整体时间跨度，展开时显示聚合条 -->
-            <template v-if="l.type === 'group'">
-              <i v-if="groupSpan(l.g)" class="span" :class="{ 'span-done': l.g.status === 'DONE' }" :style="groupSpan(l.g)" />
-              <!-- 折叠时在条上标注完成情况 -->
-              <span v-if="l.collapsed && l.g.total" class="gcount" :style="groupSpan(l.g) ? { left: (parseFloat(groupSpan(l.g).left) + parseFloat(groupSpan(l.g).width) + 4) + 'px' } : {}">
-                {{ l.g.done }}/{{ l.g.total }}
-              </span>
-            </template>
-            <template v-else>
-              <i v-if="l.t.baseline_due && l.t.delay_days > 0"
-                 class="baseline"
-                 :style="{ left: x(start(l.t)) + 'px', width: Math.max(2, x(l.t.baseline_due) - x(start(l.t))) + 'px' }" />
-              <div class="bar" :style="bar(l.t)"
-                   @mouseenter="enter($event, l.t)" @mousemove="move" @mouseleave="hover = null"
-                   @click="emit('open', l.t)">
-                <span v-if="scale !== 'month'">{{ codeLabel(l.t.code, 'TASK') }}</span>
-              </div>
-              <!-- 实际完成时间节点（已归档任务）-->
-              <i v-if="l.t.sub_status === 'ARCHIVED' && l.t.archived_at"
-                 class="done-pin"
-                 :style="{ left: x(l.t.archived_at) - 5 + 'px' }"
-                 :title="'实际完成：' + day(l.t.archived_at)" />
-              <i v-if="lateBar(l.t)" class="late" :style="lateBar(l.t)" />
-              <i v-for="n in l.t.nodes" :key="n.id"
-                 class="node" :class="{ done: n.done_at, miss: !n.done_at && dayjs(n.planned_date).isBefore(dayjs(), 'day') }"
-                 :style="{ left: x(dayjs(n.planned_date).hour(12)) - 5 + 'px' }"
-                 :title="'节点：' + n.name + (n.done_at ? '（已完成 ' + day(n.done_at) + '）' : '（计划 ' + day(n.planned_date) + '）')" />
-              <i v-for="(pt, k) in l.t.points" :key="'p'+k"
-                 class="point" :style="{ left: x(pt.created_at) - 2 + 'px' }"
-                 :title="pt.nickname + '：' + pt.content" />
-              <i v-for="f in l.t.fails" :key="'f'+f.round_no"
-                 class="fail" :style="{ left: x(f.concluded_at) - 5 + 'px' }"
-                 :title="'第 ' + f.round_no + ' 轮测试不通过'">×</i>
-            </template>
+          <div class="axis">
+            <button v-if="!visibleLanes" class="no-event" :style="{left:left+width/2+'px'}" @click="nearest">前往最近事件 →</button>
+            <button v-for="{e,x,lane,left:pos} in layout.cards" :key="e.id" class="event-row"
+              :class="{closed:e.actual_day}" :title="e.name+' · '+(e.summary || e.notes || e.state)"
+              :style="{left:pos+'px',width:eventWidth+'px',top:10+lane*78+'px','--point':clamp(x-pos,4,eventWidth-4)+'px'}"
+              @click="emit('open-event',e)">
+              <img v-if="e.photos.length" :src="'/api'+root+'/photos/'+e.photos[0]" alt="" draggable="false" loading="lazy"/>
+              <span class="event-meta"><b>{{ fmt(e.date) }}</b>{{ kinds[e.kind] || '事件' }} · {{ e.state }}<el-icon v-if="e.files.length"><Paperclip/></el-icon></span>
+              <strong>{{ e.name }}</strong>
+              <small v-if="e.summary || e.notes">{{ e.summary || e.notes }}</small>
+            </button>
           </div>
         </div>
+        <div v-for="row in ordered" :key="row.t.id" class="r task-row" :style="{'--tone':color(row.t.status)}">
+          <div class="side item">
+            <button class="task-name" @click="emit('open',row.t)" :title="row.t.name">
+              <b>{{ row.t.name }}</b>
+              <span><em>{{ row.status }}</em> {{ row.t.owner_name || '未指定' }} · {{ fmt(row.start) }} – {{ row.t.due_time ? fmt(row.t.due_time) : '不限期' }}</span>
+            </button>
+            <button class="locate" :aria-label="'定位 '+row.t.name" title="定位到任务排期" @click="locate(row)"><el-icon><Aim/></el-icon></button>
+          </div>
+          <div class="axis" @click="emit('open',row.t)">
+            <div class="task-bar" :style="{left:row.x+'px',width:row.w+'px'}">
+              <span v-if="row.w>65">{{ codeLabel(row.t.code,'TASK') }}<template v-if="row.w>178"> · {{ fmt(row.start) }} – {{ row.t.archived_at||row.t.due_time ? fmt(row.end) : '不限期' }}</template></span>
+            </div>
+            <i v-if="row.baseline!=null" class="baseline" :style="{left:row.baseline+'px'}" :title="'原定截止 '+fmt(row.t.baseline_due)" />
+            <i v-if="row.t.archived_at" class="end-point" :style="{left:midpoint(row.t.archived_at)+'px'}" :title="'实际完成 '+fmt(row.t.archived_at)"/>
+            <div v-for="g in row.marks" :key="g.x" class="mark" :style="{left:g.x+'px'}" :title="g.label">
+              <i v-if="g.main.kind==='node'" class="p-node" :class="{filled:g.main.done}"/>
+              <b v-else-if="g.main.kind==='fail'" class="fail">×</b>
+              <i v-else class="p-dot"/>
+              <sup v-if="g.items.length>1">{{ g.items.length }}</sup>
+            </div>
+            <div class="summary" :style="labelPosition(row)">
+              <b v-if="row.x+row.w<left" class="past">← {{ fmt(row.end) }}</b>
+              <b v-else-if="row.x>left+width" class="past">{{ fmt(row.start) }} →</b>
+              <b v-if="row.t.nodes.length" class="node-label">◇ {{ row.t.node_done }}/{{ row.t.node_total }} {{ row.t.nodes.find(n=>!n.done_at)?.name || row.t.nodes.at(-1).name }}</b>
+              <b v-if="row.last">{{ fmt(row.last.created_at) }} 进展</b>
+              <b v-else-if="row.summary">描述</b>
+              <span>{{ row.summary || (row.t.archived_at ? fmt(row.t.archived_at)+' 已完成' : '暂无进展') }}</span>
+            </div>
+          </div>
+        </div>
+        <div v-if="visibleToday" class="today-line"/>
       </div>
+      <el-empty v-if="!rows.length" description="当前范围没有任务" :image-size="60"/>
     </div>
-
-    <!-- 任务悬停卡 -->
-    <div v-if="hover" class="card" :style="{ left: pos.x + 'px', top: pos.y + 'px' }">
-      <div class="ct">{{ codeLabel(hover.code, 'TASK') }} {{ hover.name }}</div>
-      <div><span class="st" :style="{ background: STATUS[hover.status]?.color }">{{ STATUS[hover.status]?.name }}</span> {{ hover.owner_name }}</div>
-      <div>计划：{{ hover.planned_start ? day(hover.planned_start) : day(hover.created_time) + '（创建）' }} → {{ full(hover.due_time) }}</div>
-      <div v-if="hover.archived_at" class="ok">实际完成：{{ day(hover.archived_at) }}</div>
-      <div v-if="hover.delay_days > 0">基线截止 {{ full(hover.baseline_due) }}，已调整 {{ hover.delay_days }} 天</div>
-      <div v-if="hover.overdue_days > 0" class="red">已延期 {{ hover.overdue_days }} 天</div>
-      <div v-if="hover.node_total">节点 {{ hover.node_done }}/{{ hover.node_total }}，进展 {{ hover.progress_count }} 条</div>
-      <div v-if="hover.test_round">测试 {{ hover.test_round }} 轮{{ hover.tester_name ? '，测试人 ' + hover.tester_name : '' }}</div>
-    </div>
-
-    <!-- 事件悬停卡 -->
-    <div v-if="hoverEvent" class="card" :style="{ left: pos.x + 'px', top: pos.y + 'px' }">
-      <div class="ct">{{ hoverEvent.name }}</div>
-      <div>{{ { MEETING:'会议', SIGNING:'签约', REVIEW:'评审', MILESTONE:'里程碑', RELEASE:'版本发布', OTHER:'其他' }[hoverEvent.event_type] || hoverEvent.event_type }}</div>
-      <div>计划日期：{{ hoverEvent.planned_date }}</div>
-      <div v-if="hoverEvent.done_at" class="ok">已完成</div>
-      <div v-else class="muted">点击编辑或标记完成</div>
-    </div>
-  </div>
+  </section>
 </template>
 
 <style scoped>
-.gantt { display: flex; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; overflow: hidden; font-size: 12px; position: relative; }
-.left { width: 240px; flex: none; border-right: 1px solid var(--el-border-color-lighter); background: var(--el-bg-color); position: sticky; left: 0; z-index: 3; }
-.lhead { height: 44px; line-height: 44px; padding: 0 12px; font-weight: 600; border-bottom: 1px solid var(--el-border-color-lighter); position: sticky; top: 0; background: var(--el-fill-color-light); z-index: 2; }
-.lrow { height: 34px; display: flex; align-items: center; gap: 4px; padding: 0 10px 0 8px; border-bottom: 1px solid var(--el-border-color-extra-light); box-sizing: border-box; }
-.lrow.group { background: var(--el-fill-color-lighter); }
-.lrow.group.done { background: var(--el-color-success-light-9); opacity: 0.8; }
-.lrow.task.done-task a { color: var(--el-text-color-secondary); text-decoration: line-through; }
-.lrow-events { padding-left: 10px; background: var(--el-color-primary-light-9); height: 36px; font-weight: 500; color: var(--el-color-primary); }
-.toggle { flex: none; width: 14px; cursor: pointer; color: var(--el-text-color-secondary); font-size: 10px; user-select: none; }
-.toggle:hover { color: var(--el-color-primary); }
-.gname { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.lrow a { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--el-text-color-primary); text-decoration: none; font-size: 12px; }
-.lrow a:hover { color: var(--el-color-primary); }
-.tcode { font-family: monospace; color: var(--el-text-color-secondary); margin-right: 3px; }
-.n, .owner { color: var(--el-text-color-secondary); flex: none; font-size: 11px; }
-
-.right { flex: 1; overflow-x: auto; overflow-y: visible; min-width: 0; }
-.canvas { position: relative; min-width: 100%; }
-
-.thead { height: 44px; position: sticky; top: 0; z-index: 2; background: var(--el-fill-color-light); border-bottom: 1px solid var(--el-border-color-lighter); }
-.months, .days { position: relative; height: 22px; }
-.months span, .days span { position: absolute; top: 0; height: 22px; line-height: 22px; text-align: center; box-sizing: border-box; overflow: hidden; white-space: nowrap; }
-.months span { border-left: 1px solid var(--el-border-color-lighter); text-align: left; padding-left: 6px; font-weight: 600; }
-.days span { color: var(--el-text-color-secondary); font-size: 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border-left: 1px solid var(--el-border-color-extra-light); }
-.days span.we { color: var(--el-text-color-placeholder); background: var(--el-fill-color-lighter); }
-.ddate { font-size: 11px; line-height: 1.1; }
-.dwd  { font-size: 10px; color: var(--el-text-color-placeholder); line-height: 1; }
-
-.body { position: relative; }
-.we-col { position: absolute; top: 0; bottom: 0; background: var(--el-fill-color-lighter); opacity: 0.5; }
-.today { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--el-color-danger); z-index: 2; opacity: 0.7; }
-
-.brow-events { position: absolute; top: 0; left: 0; right: 0; height: 36px; background: var(--el-color-primary-light-9); border-bottom: 1px solid var(--el-border-color-lighter); }
-.ev-pin { position: absolute; top: 6px; width: 20px; height: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
-.ev-pin span { width: 18px; height: 18px; border-radius: 50%; color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 4px #0003; transition: transform 0.15s; }
-.ev-pin:hover span { transform: scale(1.25); }
-.ev-pin.done span { opacity: 0.4; }
-
-.brow { position: absolute; left: 0; right: 0; height: 34px; border-bottom: 1px solid var(--el-border-color-extra-light); box-sizing: border-box; }
-.brow.group { background: #8881; }
-.brow.group.done { background: var(--el-color-success-light-9); opacity: 0.75; }
-.span { position: absolute; top: 15px; height: 4px; background: var(--el-text-color-placeholder); border-radius: 2px; }
-.span-done { background: var(--el-color-success); }
-.gcount { position: absolute; top: 10px; font-size: 10px; color: var(--el-text-color-secondary); white-space: nowrap; }
-.bar { position: absolute; top: 8px; height: 18px; border-radius: 4px; color: #fff; font-size: 11px; line-height: 18px; padding: 0 5px; box-sizing: border-box; overflow: hidden; white-space: nowrap; cursor: pointer; z-index: 1; }
-.bar:hover { filter: brightness(1.1); box-shadow: 0 1px 6px #0003; }
-.baseline { position: absolute; top: 28px; height: 0; border-top: 2px dashed var(--el-text-color-secondary); }
-.late { position: absolute; top: 12px; height: 10px; background: repeating-linear-gradient(45deg, var(--el-color-danger), var(--el-color-danger) 4px, var(--el-color-danger-light-5) 4px, var(--el-color-danger-light-5) 8px); border-radius: 0 3px 3px 0; }
-.done-pin { position: absolute; top: 5px; width: 10px; height: 10px; background: var(--el-color-success); border-radius: 50%; z-index: 3; box-shadow: 0 0 0 2px #fff; }
-.node { position: absolute; top: 3px; width: 8px; height: 8px; transform: rotate(45deg); background: var(--el-bg-color); border: 2px solid var(--el-color-primary); z-index: 2; }
-.node.done { background: var(--el-color-success); border-color: var(--el-color-success); }
-.node.miss { border-color: var(--el-color-danger); }
-.point { position: absolute; top: 28px; width: 4px; height: 4px; border-radius: 50%; background: var(--el-color-primary); z-index: 2; }
-.fail { position: absolute; top: 6px; width: 10px; color: var(--el-color-danger); font-weight: bold; font-style: normal; font-size: 14px; line-height: 20px; z-index: 3; }
-
-.card { position: fixed; z-index: 3000; width: 280px; background: var(--el-bg-color-overlay); border: 1px solid var(--el-border-color-light); box-shadow: 0 4px 16px #0002; border-radius: 8px; padding: 10px 12px; line-height: 1.8; pointer-events: none; }
-.ct { font-weight: 600; margin-bottom: 2px; }
-.st { color: #fff; padding: 0 6px; border-radius: 8px; font-size: 11px; }
-.red { color: var(--el-color-danger); }
-.ok  { color: var(--el-color-success); }
-.muted { color: var(--el-text-color-secondary); font-size: 12px; }
+.gantt{--bg:var(--el-bg-color);--soft:var(--el-fill-color-lighter);--ink:var(--el-text-color-primary);--teal:var(--el-color-primary);--side:clamp(252px,22vw,346px);border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg);color:var(--ink)}
+.gantt *{box-sizing:border-box}
+button{font:inherit;color:inherit;border:none;background:none;padding:0;cursor:pointer}
+button:focus-visible,.event-row:focus{outline:2px solid var(--teal);outline-offset:-2px}
+.bar-tools,.nav,.controls,.presets,.key,.key span,.event-title b,.event-title div,.item,.mark,.summary,.event-meta{display:flex;align-items:center}
+.bar-tools,.key{padding:15px 19px;gap:10px 18px;flex-wrap:wrap}
+.bar-tools{padding-bottom:0}
+.bar-tools h3{font-size:17px;margin:0}
+.bar-tools button,.event-title button{height:29px;padding:0 9px;display:inline-flex;justify-content:center;align-items:center;border-radius:6px}
+.bar-tools button:hover,.event-title button:hover,.locate:hover{background:var(--el-color-primary-light-9);color:var(--teal)}
+.nav,.controls,.event-title div{font-size:13px;color:var(--el-text-color-regular);gap:5px}
+.nav{font-variant-numeric:tabular-nums}
+.nav span{min-width:162px;text-align:center}
+.controls,.key small{margin-left:auto}
+.controls{flex-wrap:wrap}
+.controls .zoom-step{font-size:18px;width:27px;border:1px solid var(--line)}
+.presets{padding:3px;gap:2px;border-radius:8px;background:var(--well);margin:0 5px}
+.presets button{min-width:37px;height:26px}
+.presets button[aria-pressed=true]{color:var(--teal);background:var(--bg);box-shadow:0 1px 4px #16303e1f;font-weight:650}
+.key,.key small{color:var(--muted);font-size:12px}
+.key span{gap:7px}
+.scroll{overflow:auto;position:relative;max-height:max(495px,calc(100dvh - 330px));border-top:1px solid var(--line);scrollbar-color:var(--el-border-color-darker) var(--well);overscroll-behavior-x:contain;user-select:none;overflow-anchor:none;isolation:isolate}
+.sheet{width:calc(var(--side) + var(--track));position:relative}
+.r{display:grid;grid-template-columns:var(--side) var(--track);border-bottom:1px solid var(--line)}
+.side{position:sticky;left:0;z-index:4;border-right:1px solid var(--line);box-shadow:3px 0 7px #18304505;background:var(--bg);padding:0 16px}
+.axis{position:relative;cursor:grab;background:repeating-linear-gradient(to right,transparent 0 calc(var(--tick) - 1px),var(--line) calc(var(--tick) - 1px) var(--tick));overflow:hidden}
+.dragging .axis,.dragging .axis *{cursor:grabbing}
+.calendar{position:sticky;top:0;z-index:7;height:62px;background:var(--soft)}
+.calendar .side,.event-title{display:flex;flex-direction:column;justify-content:center;gap:6px;font-size:14px;background:var(--soft)}
+.calendar .side span{font-size:12px;color:var(--muted)}
+.calendar .axis{font-size:12px;color:var(--muted)}
+.month,.tick{position:absolute;white-space:nowrap;overflow:hidden;border-right:1px solid var(--line)}
+.month{height:30px;line-height:30px;top:0;background:var(--soft);border-bottom:1px solid var(--line);color:var(--ink)}
+.month b{padding:0 9px;font-weight:550}
+.tick{top:30px;bottom:0;display:grid;grid-auto-flow:column;place-items:center;font-variant-numeric:tabular-nums;background:var(--bg)}
+.tick small{font-size:11px}
+.tick.weekend{background:var(--soft);color:var(--el-text-color-placeholder)}
+.tick.current{font-weight:bold;color:var(--teal);background:var(--el-color-primary-light-9)}
+.today{position:absolute;left:clamp(18px,var(--today),calc(100% - 18px));transform:translateX(-50%);top:5px;padding:2px 6px;border-radius:5px;background:var(--teal);color:white;line-height:16px}
+.today-line{position:absolute;pointer-events:none;top:60px;bottom:0;left:calc(var(--side) + var(--today));border-left:1px dashed var(--teal);opacity:.66}
+.events{background:var(--soft)}
+.no-event{position:absolute;top:50%;transform:translate(-50%,-50%);padding:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--bg);font-size:12px;color:var(--teal);white-space:nowrap}
+.event-title{gap:10px;align-items:flex-start}
+.event-title b{gap:7px}
+.event-title em{font-size:12px;font-style:normal;color:var(--muted)}
+.event-title button{height:24px;font-size:12px;padding:0 6px;border:1px solid var(--line);background:var(--bg)}
+.event-row{position:absolute;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:4px;height:69px;border:1px solid color-mix(in srgb,var(--event) 23%,var(--line));border-radius:9px;padding:6px 10px;text-align:left;--event:#6655bf;background:color-mix(in srgb,var(--event) 5%,var(--bg));z-index:2}
+.event-row.closed{--event:var(--teal)}
+.event-row:hover{border-color:var(--event);box-shadow:0 3px 6px #16303e15}
+.event-row::before{content:'';position:absolute;left:var(--point);top:0;transform:translate(-50%,-60%) rotate(45deg);width:8px;height:8px;border-radius:2px;background:var(--event)}
+.event-row img{position:absolute;right:6px;top:7px;width:40px;height:53px;object-fit:cover;border-radius:5px}
+.event-row:has(img){padding-right:53px}
+.event-meta{font-size:11px;color:color-mix(in srgb,var(--event) 85%,var(--ink));gap:5px;white-space:nowrap}
+.event-row strong,.event-row small,.task-name b,.task-name span,.summary span,.summary .node-label{display:block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.event-row strong{font-size:13px;font-weight:600}
+.event-row strong:last-child{display:-webkit-box;white-space:normal;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:17px;overflow-wrap:anywhere}
+.event-row small{color:var(--muted);font-size:11px}
+.item{justify-content:space-between;gap:7px}
+.task-name{flex:1;min-width:0;text-align:left}
+.task-name b{font-size:14px;font-weight:550;margin-bottom:7px}
+.task-name span{color:var(--muted);font-size:12px}
+.task-name em{display:inline-block;padding:1px 6px;margin-right:6px;font-style:normal;border-radius:5px;background:color-mix(in srgb,var(--tone) 10%,var(--bg));color:color-mix(in srgb,var(--tone) 80%,var(--ink))}
+.locate{flex:none;width:24px;height:26px;color:var(--el-text-color-secondary);border-radius:6px;display:grid;place-items:center}
+.task-row,.task-row .side{height:78px}
+.task-row .side{height:77px}
+.task-row:hover,.task-row:hover .side{background-color:var(--el-color-primary-light-9)}
+.task-row:hover .task-name b{color:var(--teal)}
+.task-bar{position:absolute;top:11px;line-height:24px;height:24px;border-radius:6px;overflow:hidden;white-space:nowrap;background:color-mix(in srgb,var(--tone) 17%,var(--bg));border-left:3px solid var(--tone);color:color-mix(in srgb,var(--tone) 67%,var(--ink));font-size:12px}
+.task-bar span{padding-left:8px;pointer-events:none}
+.mark,.baseline,.end-point{position:absolute;z-index:1}
+.mark{top:35px;transform:translate(-50%,-50%);height:17px;justify-content:center}
+.mark sup{position:absolute;left:100%;font-size:10px;font-weight:600;top:1px}
+.p-node,.p-dot,.p-end,.end-point{display:inline-block;background:var(--teal);width:8px;height:8px;box-shadow:0 0 0 2px var(--bg);border-radius:50%;flex-shrink:0}
+.p-node{background:var(--bg);width:10px;height:10px;border:2px solid #cc841b;transform:rotate(45deg);border-radius:2px}
+.p-node.filled{background:#cc841b}
+.p-dot{background:#4e80cd;width:6px;height:6px}
+.end-point{top:19px;transform:translateX(-50%)}
+.baseline{top:6px;bottom:38px;border-left:2px dashed var(--muted)}
+.fail{color:var(--el-color-danger);font-weight:700}
+.summary{position:absolute;top:46px;gap:7px;white-space:nowrap;overflow:hidden;font-size:12px;color:var(--el-text-color-regular);height:21px}
+.summary b{font-size:11px;font-weight:500;color:var(--muted);flex-shrink:0}
+.summary .node-label{max-width:42%;color:color-mix(in srgb,#cc841b 78%,var(--ink))}
+.summary .past{color:var(--tone)}
+@media(max-width:850px){.gantt{--side:205px}.bar-tools,.key{padding:11px 12px;gap:8px 12px}.controls,.key small{margin:0}.side{padding:0 9px}.locate{display:none}.event-title div{gap:3px}.nav span{min-width:0}}
+@media(max-width:560px){.gantt{--side:min(41vw,162px)}.task-name b{font-size:12px}.item{gap:0}.task-name em{margin-right:3px}.event-title div button{padding:0 3px}.controls button{padding:0 5px}.presets{margin:0}.presets button{min-width:27px}.calendar .side span{font-size:10px}.key small{display:none}.summary .node-label{max-width:70%}}
 </style>

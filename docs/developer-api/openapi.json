@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Management 个人开发者接口",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "servers": [
     {
@@ -193,13 +193,19 @@
       "get": {
         "operationId": "readBailianStartup",
         "summary": "限 MGL 正式成员使用 startup:read 读取本机百炼配置。响应含凭据，禁止记录。",
-        "security": [{ "personalToken": [] }],
+        "security": [
+          {
+            "personalToken": []
+          }
+        ],
         "parameters": [
           {
             "name": "projectId",
             "in": "path",
             "required": true,
-            "schema": { "$ref": "#/components/schemas/Id" }
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
           }
         ],
         "responses": {
@@ -210,11 +216,22 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": ["KB_WORKSPACE", "KB_CHAT_ID", "DASHSCOPE_API_KEY"],
+                  "required": [
+                    "KB_WORKSPACE",
+                    "KB_CHAT_ID",
+                    "DASHSCOPE_API_KEY"
+                  ],
                   "properties": {
-                    "KB_WORKSPACE": { "type": "string" },
-                    "KB_CHAT_ID": { "type": "string" },
-                    "DASHSCOPE_API_KEY": { "type": "string", "format": "password" }
+                    "KB_WORKSPACE": {
+                      "type": "string"
+                    },
+                    "KB_CHAT_ID": {
+                      "type": "string"
+                    },
+                    "DASHSCOPE_API_KEY": {
+                      "type": "string",
+                      "format": "password"
+                    }
                   }
                 }
               }
@@ -222,7 +239,13 @@
           },
           "default": {
             "description": "401 令牌无效，403 授权不足，404 缺少配置，409 重名，422 来源或格式异常",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1055,6 +1078,7 @@
                             "tasks:read",
                             "tasks:create",
                             "progress:write",
+                            "tasks:complete",
                             "startup:read",
                             "files:read",
                             "files:write"
@@ -1081,6 +1105,90 @@
             }
           }
         }
+      }
+    },
+    "/projects/{projectId}/tasks/{code}/complete": {
+      "post": {
+        "operationId": "completeTask",
+        "summary": "按任务编号确认完成，直接完成或进入待测试",
+        "security": [
+          {
+            "personalToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "\\S"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskCompletion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "TOKEN_EXPIRED / TOKEN_REVOKED / TOKEN_INVALID。请重新生成并安全提供个人令牌。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "请求失败，详见开发者手册",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "需要 tasks:read、tasks:complete 和当前任务的 completeTask 操作。明确确认整项任务时单独提交。仅 TASK_COMPLETED 表示终态，SUBMITTED_FOR_TEST 仍待测试。"
       }
     }
   },
@@ -1136,6 +1244,7 @@
                 "tasks:read",
                 "tasks:create",
                 "progress:write",
+                "tasks:complete",
                 "startup:read",
                 "files:read",
                 "files:write"
@@ -1212,6 +1321,7 @@
                   "tasks:read",
                   "tasks:create",
                   "progress:write",
+                  "tasks:complete",
                   "startup:read",
                   "files:read",
                   "files:write"
@@ -1291,6 +1401,7 @@
                 "tasks:read",
                 "tasks:create",
                 "progress:write",
+                "tasks:complete",
                 "startup:read",
                 "files:read",
                 "files:write"
@@ -1934,12 +2045,17 @@
                 },
                 "done": {
                   "type": "boolean"
+                },
+                "plannedDate": {
+                  "type": "string",
+                  "format": "date"
                 }
               },
               "required": [
                 "id",
                 "name",
-                "done"
+                "done",
+                "plannedDate"
               ]
             },
             "minItems": 0
@@ -1968,6 +2084,9 @@
                   "minLength": 1,
                   "maxLength": 30,
                   "pattern": "\\S"
+                },
+                "commit": {
+                  "$ref": "#/components/schemas/CommitSummary"
                 }
               },
               "required": [
@@ -1976,6 +2095,13 @@
               ]
             },
             "minItems": 0
+          },
+          "completed": {
+            "type": "boolean",
+            "description": "仅最终完成时为 true。待测试、待归档仍为 false。"
+          },
+          "completionBlockedReason": {
+            "type": "string"
           }
         },
         "required": [
@@ -1988,7 +2114,8 @@
           "criteria",
           "actions",
           "milestones",
-          "outputs"
+          "outputs",
+          "completed"
         ]
       },
       "Output": {
@@ -2014,13 +2141,18 @@
               "DEMO",
               "DESIGN",
               "DOC",
-              "OTHER"
+              "OTHER",
+              "REPO",
+              "PR",
+              "COMMIT"
             ]
+          },
+          "commit": {
+            "$ref": "#/components/schemas/CommitSummary"
           }
         },
         "required": [
-          "url",
-          "kind"
+          "url"
         ]
       },
       "Progress": {
@@ -2113,7 +2245,9 @@
             "enum": [
               "DRAFT_SAVED",
               "TASKS_CREATED",
-              "PROGRESS_ADDED"
+              "PROGRESS_ADDED",
+              "TASK_COMPLETED",
+              "SUBMITTED_FOR_TEST"
             ]
           },
           "tasks": {
@@ -2170,6 +2304,16 @@
             "minLength": 1,
             "maxLength": 40,
             "pattern": "\\S"
+          },
+          "completed": {
+            "type": "boolean"
+          },
+          "progressType": {
+            "type": "string",
+            "enum": [
+              "NORMAL",
+              "MILESTONE"
+            ]
           }
         },
         "required": [
@@ -2227,6 +2371,49 @@
           "requestId",
           "errors"
         ]
+      },
+      "TaskCompletion": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "revision",
+          "summary"
+        ]
+      },
+      "CommitSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "additions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deletions": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "description": "仅用于 COMMIT，新增和删除行数须成对传入。"
       }
     }
   }
