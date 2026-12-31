@@ -1,6 +1,7 @@
 {
   "projectId": "1585299530750930901",
   "code": "SHOP-12",
+  "testingEnabled": true,
   "title": "兑换记录按日期筛选",
   "sprintId": "1585299530750930902",
   "description": "会员按北京时间筛选自己的兑换记录，日期包含首尾，最多 31 天。",

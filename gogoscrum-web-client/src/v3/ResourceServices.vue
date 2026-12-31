@@ -42,7 +42,7 @@ function toggle(name, enabled) {
       :limit="50" /><el-button @click="toggle(extra, true)">添加</el-button>
   </div>
   <p v-if="edit" class="hint">
-    选择技术后补充版本和用途，公示后成员可见。<span v-if="planning">仅同机服务计入主机负载。</span>
+    选择技术后补充版本和用途，保存后成员可见。<span v-if="planning">仅同机服务计入主机负载。</span>
   </p>
   <div v-for="s in items" :key="s.name" class="serviceLine">
     <strong>{{ s.name }}</strong>

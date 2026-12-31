@@ -101,7 +101,7 @@ try {
   const prompt = await a.evaluate(()=>window.testPrompt)
   const taskCode=await drawer(a).locator('.title .code').first().innerText()
   assert(prompt.includes('['+taskCode+']') && prompt.includes(taskName))
-  assert(!prompt.includes('{{') && prompt.includes('develop') && prompt.includes('禁止代审'))
+  assert(!prompt.includes('{{') && prompt.includes('develop') && prompt.includes('自动构建和发布'))
   await a.screenshot({ path: '.local/drawer.png' })
   // 通过导航关闭抽屉（不受抽屉内 dialog overlay 干扰）
   const urlWithout = new URL(a.url())
@@ -203,6 +203,9 @@ try {
   assert.equal(await b.getByText('数据查询', {exact:true}).count(), 0)
   await b.getByText('批量导入').first().click()
   await b.getByText('下载模板').waitFor()
+  await b.getByText('产品经理、开发或访客').first().waitFor()
+  await b.locator('.el-dialog:visible .el-select').first().click()
+  await b.getByRole('option',{name:'订单管理系统',exact:true}).click()
   await b.getByText('产品经理、开发、测试或访客').first().waitFor()
   console.log('admin OK')
 } finally {

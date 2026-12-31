@@ -11,9 +11,12 @@ import Attach from './Attach.vue'
 import PersonSelect from './PersonSelect.vue'
 import ReqForm from './ReqForm.vue'
 import TaskForm from './TaskForm.vue'
-import { api, useLive, loadOptions, changed, REQ_STATUS, STATUS, PRIORITY, day, full, time, iso } from './core'
+import RemoveIssue from './RemoveIssue.vue'
+import { api, useMe, useLive, loadOptions, changed, REQ_STATUS, STATUS, PRIORITY, day, full, time, iso } from './core'
 const route = useRoute()
 const router = useRouter()
+const identity = useMe()
+const testing = computed(() => identity.value.menus.includes('cases'))
 const p = route.params.projectId
 const id = route.params.reqId
 const r = ref(null)
@@ -179,6 +182,7 @@ const STATE_NAME = { ...Object.fromEntries(Object.entries(REQ_STATUS).map(([k, v
       <el-button v-if="a.split" @click="creatingTask = true">新建单个任务</el-button>
       <el-button v-if="a.change" @click="openDlg('change')">发起变更</el-button>
       <el-button v-if="a.close" type="danger" plain @click="openDlg('close')">关闭需求</el-button>
+      <RemoveIssue kind="requirements" :id="id" @removed="router.replace('/projects/'+p+'/requirements')" />
     </template>
     <div class="delivery-card head">
       <el-steps v-if="r.status !== 'CLOSED'" :active="step" finish-status="success" simple>
@@ -196,7 +200,7 @@ const STATE_NAME = { ...Object.fromEntries(Object.entries(REQ_STATUS).map(([k, v
         <div><dt>优先级</dt><dd><span class="dot" :style="{ background: PRIORITY[r.priority]?.color }" />{{ PRIORITY[r.priority]?.name }}</dd></div>
         <div><dt>来源</dt><dd>{{ r.source }}</dd></div>
         <div><dt>设计版本</dt><dd>{{ r.design_version ? '第 ' + r.design_version + ' 版' : '尚未归档' }}{{ r.design_public ? ' · 对执行人员公开' : '' }}</dd></div>
-        <div><dt>任务</dt><dd>{{ r.task_done }}/{{ r.task_total }} 已归档<span v-if="r.task_overdue" class="late">，{{ r.task_overdue }} 项延期</span></dd></div>
+        <div><dt>任务</dt><dd>{{ r.task_done }}/{{ r.task_total }} 已完成<span v-if="r.task_overdue" class="late">，{{ r.task_overdue }} 项延期</span></dd></div>
       </dl>
     </div>
     <el-tabs v-model="tab">
@@ -215,7 +219,7 @@ const STATE_NAME = { ...Object.fromEntries(Object.entries(REQ_STATUS).map(([k, v
           <el-form label-position="top" @submit.prevent>
             <el-form-item label="设计说明" required>
               <Tinymce v-model="editor.content" :height="420" />
-              <div class="hint">写清业务规则、界面与交互、接口与数据、边界情况。设计归档后作为任务拆解和测试的依据。</div>
+              <div class="hint">写清业务规则、界面与交互、接口与数据、边界情况。设计归档后作为任务拆解和验收的依据。</div>
             </el-form-item>
             <el-form-item label="设计附件"><Attach v-model="editor.files" /></el-form-item>
             <el-form-item :label="'本次修改说明'" :required="nextVersion > 1">
@@ -293,7 +297,7 @@ const STATE_NAME = { ...Object.fromEntries(Object.entries(REQ_STATUS).map(([k, v
     </el-dialog>
 
     <el-dialog v-model="splitting" title="拆解任务" width="1100px" top="5vh" append-to-body :close-on-click-modal="false">
-      <p class="hint">每行一项任务，整批一起创建：任一行有错都不会创建，错误会指出第几行。任务描述、计划节点和测试用例可在任务详情里补充；没有测试用例的任务不能确认完成。</p>
+      <p class="hint">每行一项任务，整批一起创建：任一行有错都不会创建，错误会指出第几行。任务描述和计划节点可在详情里补充。<span v-if="testing">确认完成前需补充测试用例。</span></p>
       <el-table :data="rows" class="split-table">
         <el-table-column label="#" type="index" width="40" />
         <el-table-column label="任务名称（必填）" min-width="200">

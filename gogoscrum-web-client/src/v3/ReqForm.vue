@@ -138,7 +138,7 @@ async function save() {
       <el-form-item label="附件"><Attach v-model="f.files" /></el-form-item>
       <el-form-item label="设计对执行人员公开">
         <el-switch v-model="f.designPublic" />
-        <span class="hint inline">开启后，任务负责人、协助人和测试人可在任务详情中查看归档的需求设计</span>
+        <span class="hint inline">开启后，任务参与人可在任务详情中查看归档的需求设计</span>
       </el-form-item>
     </el-form>
     <template #footer>

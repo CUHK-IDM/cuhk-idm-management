@@ -22,6 +22,9 @@ const route = useRoute()
 const p = route.params.projectId
 const editing = computed(() => !!props.task)
 const mode = ref('GENERAL')
+import { useMe } from './core'
+const identity = useMe()
+const testing = computed(() => identity.value.menus.includes('cases'))
 const general = computed(() => mode.value === 'GENERAL')
 const ready = ref(false)
 const opts = ref({ sprints: [], teams: [], requirements: [] })
@@ -157,7 +160,7 @@ function payload() {
     ownerId: f.ownerId || null,
     collaboratorIds: f.collaboratorIds,
     teamId: f.teamId || null,
-    testerId: general.value ? null : f.testerId || null,
+    testerId: !testing.value || general.value ? null : f.testerId || null,
     plannedStart: iso(f.plannedStart),
     dueTime: iso(f.dueTime),
     priority: f.priority,
@@ -168,7 +171,7 @@ function payload() {
   if (editing.value) return { ...base, revision: props.task.revision, reason: f.reason }
   return {
     ...base,
-    cases: general.value ? [] : f.cases.map((c) => ({ ...c, steps: c.steps.filter((s) => s && s.trim()) })),
+    cases: !testing.value || general.value ? [] : f.cases.map((c) => ({ ...c, steps: c.steps.filter((s) => s && s.trim()) })),
     fileIds: f.files.map((x) => x.id)
   }
 }
@@ -200,7 +203,7 @@ const reqLabel = (r) => r.code + ' ' + r.name + '（' + REQ_STATUS[r.status].nam
           <b><el-icon><CircleCheck /></el-icon>事务任务</b><small>临时安排、日常协作，完成后直接结束</small>
         </button>
         <button type="button" :aria-pressed="!general" @click="switchMode('DEVELOPMENT')">
-          <b><el-icon><Tickets /></el-icon>开发任务</b><small>关联需求，执行后提交测试、验收归档</small>
+          <b><el-icon><Tickets /></el-icon>开发任务</b><small>{{ testing ? '关联需求，执行后提交测试、验收归档' : '关联需求和迭代，交付后直接完成' }}</small>
         </button>
       </div>
       <h4 v-else>{{ general ? '事务任务' : '开发任务' }}</h4>
@@ -247,7 +250,7 @@ const reqLabel = (r) => r.code + ' ' + r.name + '（' + REQ_STATUS[r.status].nam
             <el-option v-for="s in opts.sprints" :key="s.id" :value="s.id" :label="s.name + (s.state === 'ACTIVE' ? ' · 当前' : '')" />
           </el-select>
         </el-form-item>
-        <el-form-item v-else label="测试人">
+        <el-form-item v-else-if="testing" label="测试人">
           <PersonSelect
             v-model="f.testerId"
             :roles="['TEST']"
@@ -304,7 +307,7 @@ const reqLabel = (r) => r.code + ' ' + r.name + '（' + REQ_STATUS[r.status].nam
       <el-form-item v-if="!editing" label="附件">
         <Attach v-model="f.files" />
       </el-form-item>
-      <template v-if="!editing && !general">
+      <template v-if="testing && !editing && !general">
         <h4>测试用例</h4>
         <p class="hint block">现在添加，或创建任务后在「测试用例」页签补充。没有用例时，执行成员无法确认完成。</p>
         <div v-for="(c, i) in f.cases" :key="i" class="case-card">

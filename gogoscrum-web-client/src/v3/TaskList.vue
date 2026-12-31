@@ -67,8 +67,10 @@ watch(mode, () => {
   }
 })
 const paged = computed(() => selected.value.slice((page.value - 1) * size.value, page.value * size.value))
-const STATUS_OPTIONS = computed(() => mode.value === 'GENERAL' ? ['TODO','DEV','ARCHIVED','CANCELLED'] : ['TODO', 'DEV', 'WAIT_TEST', 'TESTING', 'WAIT_ARCHIVE', 'ARCHIVED', 'CANCELLED'])
+const testing = computed(() => me.value.menus.includes('cases'))
+const STATUS_OPTIONS = computed(() => !testing.value || mode.value === 'GENERAL' ? ['TODO','DEV','ARCHIVED','CANCELLED'] : ['TODO', 'DEV', 'WAIT_TEST', 'TESTING', 'WAIT_ARCHIVE', 'ARCHIVED', 'CANCELLED'])
 const FLAGS = { overdue: '已延期', dueSoon: '即将到期', blocked: '阻塞中', stale: '停滞（多日无进展）', noCase: '还没有测试用例', risk: '任一风险' }
+const visibleFlags = computed(() => Object.fromEntries(Object.entries(FLAGS).filter(([k]) => testing.value || k !== 'noCase')))
 function open(t) {
   router.replace({ query: { ...route.query, task: t.id } })
 }
@@ -95,7 +97,7 @@ const canCreate = computed(() => me.value.can?.createTask)
         <el-option v-for="s in opts.sprints" :key="s.id" :label="s.name" :value="s.id" />
       </el-select>
       <el-select v-model="q.status" multiple collapse-tags clearable placeholder="全部状态" aria-label="状态" style="width: 190px">
-        <el-option v-for="s in STATUS_OPTIONS" :key="s" :label="s==='ARCHIVED' && mode!=='DEVELOPMENT' ? '已完成' : STATUS[s].name" :value="s" />
+        <el-option v-for="s in STATUS_OPTIONS" :key="s" :label="s==='ARCHIVED' && (!testing || mode!=='DEVELOPMENT') ? '已完成' : STATUS[s].name" :value="s" />
       </el-select>
       <div style="width: 150px"><PersonSelect v-model="q.ownerId" clearable placeholder="全部负责人" /></div>
       <el-select v-if="opts.teams.length" v-model="q.teamId" clearable placeholder="全部小组" aria-label="小组">
@@ -106,7 +108,7 @@ const canCreate = computed(() => me.value.can?.createTask)
         <el-option v-for="r in opts.requirements" :key="r.id" :label="r.code + ' ' + r.name" :value="r.id" />
       </el-select>
       <el-select v-model="q.flag" clearable placeholder="风险标记" aria-label="风险标记">
-        <el-option v-for="(n, k) in FLAGS" :key="k" :label="n" :value="k" :disabled="mode==='GENERAL' && k==='noCase'" />
+        <el-option v-for="(n, k) in visibleFlags" :key="k" :label="n" :value="k" :disabled="mode==='GENERAL' && k==='noCase'" />
       </el-select>
       <el-input v-model="q.keyword" clearable placeholder="搜索编号或名称" prefix-icon="Search" style="width: 190px" aria-label="搜索任务" />
       <el-checkbox v-model="q.mine">只看与我相关</el-checkbox>
@@ -130,14 +132,14 @@ const canCreate = computed(() => me.value.can?.createTask)
         <template #default="{ row }"><span class="status" :style="{ background: STATUS[row.status]?.color }">{{ taskStatus(row) }}</span></template>
       </el-table-column>
       <el-table-column label="负责人" prop="owner_name" width="90" />
-      <el-table-column v-if="mode!=='GENERAL'" label="测试人" width="90"><template #default="{ row }">{{ row.tester_name || '—' }}</template></el-table-column>
+      <el-table-column v-if="testing && mode!=='GENERAL'" label="测试人" width="90"><template #default="{ row }">{{ row.tester_name || '—' }}</template></el-table-column>
       <el-table-column label="优先级" width="80">
         <template #default="{ row }"><span class="dot" :style="{ background: PRIORITY[row.priority]?.color }" />{{ PRIORITY[row.priority]?.name }}</template>
       </el-table-column>
       <el-table-column label="截止" width="140">
         <template #default="{ row }"><span :class="{ late: row.overdue_days > 0 }">{{ row.due_time ? full(row.due_time) : '不限期' }}</span></template>
       </el-table-column>
-      <el-table-column v-if="mode!=='GENERAL'" label="用例" width="64" align="center"><template #default="{row}">{{ isGeneral(row) ? '—' : row.case_count }}</template></el-table-column>
+      <el-table-column v-if="testing && mode!=='GENERAL'" label="用例" width="64" align="center"><template #default="{row}">{{ isGeneral(row) ? '—' : row.case_count }}</template></el-table-column>
       <el-table-column v-if="mode!=='GENERAL'" label="节点" width="70" align="center">
         <template #default="{ row }">{{ row.node_total ? row.node_done + '/' + row.node_total : '—' }}</template>
       </el-table-column>

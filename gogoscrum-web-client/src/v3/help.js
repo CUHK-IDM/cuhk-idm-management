@@ -51,6 +51,7 @@ const purposes = {
 }
 // 流程图、正文、索引和页面导览均从同一权限快照生成。
 // 步骤 = [标题, 操作说明, 可核对的例子或结果, 关联章节]；节点 = [阶段, 意义, 章节]。
+import { directHelp } from './directHelp.js'
 export function helpTopics(scope, canAddCases = false, apiBase = '/api/developer/v1', projectId = '{projectId}') {
   const { menus, can, roles, participates, tests, reviews, designs } = scope
   const has = (id) => menus.includes(id)
@@ -73,6 +74,7 @@ export function helpTopics(scope, canAddCases = false, apiBase = '/api/developer
   ]
   const topics = []
   function add(id, title, lead, steps, { flow = [], backs = [], tip, links = [], map, kind = '模块操作' } = {}) {
+    if (!has('cases') && id === 'testFlow') return
     const module = kind === '模块操作'
     if (module && !has(id)) return
     topics.push({
@@ -89,6 +91,10 @@ export function helpTopics(scope, canAddCases = false, apiBase = '/api/developer
       map,
       path: module ? (id === 'settings' ? 'details' : id) : null
     })
+    const chapter=topics.at(-1)
+    if(!has('cases')) directHelp(chapter,scope)
+    if(scope.admin && ['tasks','requirements'].includes(id))
+      chapter.steps.push(['永久删除',id==='tasks'?'在任务详情点「删除任务」，核对名称后确认。':'在需求详情点「删除需求」，确认关联任务数量。需求和这些任务将一起永久删除。','进展和成果记录同时清除。仅停止工作时请使用取消任务或关闭需求。'])
   }
   const guide = (id, title, lead, steps, config) =>
     add(id, title, lead, steps, { ...config, kind: ['start', 'terms'].includes(id) ? '从零开始' : '流程详解' })
@@ -1008,8 +1014,13 @@ export function helpTopics(scope, canAddCases = false, apiBase = '/api/developer
       ],
       [
         '成员与小组',
-        '在右上角点「邀请或移除成员」维护名单，再点「添加小组」。在成员行点「设置」，选择角色、所属小组和主小组，组长还需勾选管辖小组。点「保存」核对角色标签。\n开发和测试可兼任。项目助理可维护事件和节点图文，不能兼任项目经理、组长、产品经理或访客，也不能代替经理评审、归档或结束迭代。\n在成员行点「绑定 GitHub」，填写用户名、@用户名或主页地址，核对归属后绑定。失败时检查账号拼写和占用情况。',
+        '点右上角「添加成员」，搜索并选择已有账号。没有账号时点「注册新账号」，填用户名、初始密码和可选昵称，点「注册并加入项目」。首次登录须改密。再点「添加小组」。在成员行点「设置」，选择角色、所属小组和主小组，组长还需勾选管辖小组。点「保存」核对角色标签。\n项目助理可维护事件和节点图文，不能兼任项目经理、组长、产品经理或访客，也不能代替经理评审、归档或结束迭代。\n在成员行点「绑定 GitHub」，填写用户名、@用户名或主页地址，核对归属后绑定。失败时检查账号拼写和占用情况。',
         '删除小组前系统会列出未完成的工作。点名称打开详情，更换所属小组或完成归档，再回到原窗口点「重新检查」。'
+      ],
+      [
+        '项目流程与接口',
+        '在「成员与小组」调整开关。默认由负责人核验后直接完成。项目经理或管理员可开启测试流程。关闭后未结束的交接任务回到执行中，历史记录保留。',
+        '默认仅项目经理与管理员可使用开发者接口。打开「向正式成员开放开发者接口」后，成员仍按各自分工操作。关闭后其已有令牌也不能访问本项目。'
       ],
       [
         '标签管理',
@@ -1039,7 +1050,7 @@ export function helpTopics(scope, canAddCases = false, apiBase = '/api/developer
       can.manageSettings && [
         '确认服务器选型',
         '尚未定型时点「选型助手」。先填访问规模，再打开所需服务，按实际部署方式填写同机预算。比较经济、推荐和扩展方案，点「确认选型」并核对关联卡片。',
-        '确认后方案写入待采购卡并保存为草稿。已有服务器可直接点「登记资源」。'
+        '确认后方案保存为待采购资源，自动同步成员可见的配置。已有服务器可直接点「登记资源」。'
       ],
       can.manageSettings && [
         '登记访问入口',
@@ -1047,19 +1058,29 @@ export function helpTopics(scope, canAddCases = false, apiBase = '/api/developer
         '已到位的地址可点击。成员使用自己的账号，切勿填写密码、密钥或带签名的地址。'
       ],
       can.manageSettings && [
-        '采购与公示',
-        '点「编辑」下拉选择到位状态或配置值，点「确定」。可在「更多配置与可见范围」选择展示项。到「更多操作」中预览，再公示给成员。部署完成后，在运维架构逐项选择访问路径的节点。相同入口会自动合并。',
-        '保存草稿不改变公示版。采购中和已到位的方案仅供重新试算比较。禁止录入密钥。'
+        '保存与成员可见范围',
+        '点「编辑」下拉选择到位状态或配置值，点「确定」。可在「更多配置与可见范围」选择展示项。确认后自动同步。可在「更多操作 → 成员预览」核对实际显示内容。部署完成后，在运维架构逐项选择访问路径的节点。相同入口会自动合并。',
+        '预算、试算输入和未勾选的配置仅管理者可见。采购中和已到位的方案仅供重新试算比较。禁止录入密钥。'
+      ],
+      [
+        '查阅技术选型',
+        '在「资源与技术 → 技术选型」切换 Web 应用和本地应用。按分类筛选或搜索模块，查看选型、实施条件和参考文档。本地应用分别列出 Windows 和 macOS。',
+        '点击带箭头的文档名在新页打开参考链接。运行环境与依赖单独列出，切换环境可查看对应配置。'
       ],
       can.manageSettings && [
-        '维护 AI 开发提示词',
-        '打开「提交与部署 → 编辑提示词」，修改开发要求后点「应用到草稿」。核对任务信息、提交格式和审批要求。',
-        '生产环境公示后，任务详情会使用更新后的模板。'
+        '导入 Excel',
+        '选好环境，点「导入 Excel」选择 5 MiB 以内的 .xlsx。每个工作表前十行应有分类、技术模块和平台选型列。Web 用「Web 应用技术选型」，本地用「Windows」「Mac（macOS）」。还可填实施要点与适用条件、参考文档。',
+        '在预览中核对新增与更新数。应用端、分类和技术模块相同时会整行替换，未列出的模块保留。点「确认导入并保存」自动更新成员视图。'
+      ],
+      can.manageSettings && [
+        '手动登记技术模块',
+        '在「维护技术环境」中点「新增模块」，选择应用端和技术分类，填写模块名称及选型。本地应用至少填写一个系统。补充实施说明和文档后，点「确定」返回列表，最后点「保存技术环境」，成员即可看到。',
+        '用行内的编辑、移除维护已有模块。展开「运行环境与依赖」维护服务版本和搭建说明。'
       ],
       [
         '准备开发与提交',
-        '在「资源与技术」下方核对服务版本、搭建顺序和验证命令。点「提交与部署」查看流程和模板。任务详情内的「复制 AI 提示词」可带入当前任务编号、标题、描述及生产环境已公示的技术栈。',
-        '构建通过后仍需履行项目的正式发布手续。',
+        '在「资源与技术」下方核对服务版本、搭建顺序和验证命令。点「提交与部署」查看流程和模板。任务详情内的「复制 AI 提示词」可带入当前任务编号、标题、描述及生产环境成员可见的技术栈。',
+        '「本地配置与启动」用于在电脑上跑通项目。核对仓库和权限后，使用「提交与正式上线」推送并通过 PR 合入 main。GitHub Actions 自动构建与发布，请核对部署记录和正式站版本。',
         'tasks'
       ]
     ],
@@ -1072,7 +1093,7 @@ export function helpTopics(scope, canAddCases = false, apiBase = '/api/developer
       links: ['tasks', 'knowledge']
     }
   )
-  if (scope.can.formal && scope.developer) {
+  if (scope.can.formal && scope.can.developer && scope.developer) {
     const project = apiBase + '/projects/' + projectId
     const example = scope.projectCode || 'SHOP'
     const routes = {
@@ -1084,8 +1105,10 @@ export function helpTopics(scope, canAddCases = false, apiBase = '/api/developer
       ['生成令牌', '选择「开发者令牌 → 新建令牌」，输入工具名称、项目、有效期和所需权限。一次只授权必要的项目和操作。保存后立即复制到工具的安全凭据库。','完整值只显示一次。不要粘贴到对话、项目提示词或代码中。'],
       ['验证身份', '以 ' + apiBase + ' 为根地址。请求头使用 Authorization: Bearer <个人令牌>，不要携带 Cookie。先 GET ' + apiBase + '/me 校验 userId、有效期、项目及 capabilities。项目路径 P = ' + project + '。','401 表示令牌缺失或失效。过期时从原入口重新生成，再核对账户一致。403 请核对授权项目、操作范围及当前分工。'],
       ['准备调用', '在「项目资源 → 提交与部署 → 自动录入提示词」复制所需场景的模板，填写真实编号与工作要求。也可自行编写脚本。成功写入立即生效。','所有 ID 传字符串，时间必须带时区。提交 JSON 时指定 Content-Type: application/json。每次写入附加独立的 Idempotency-Key（UUID）。','resources'],
+      ['读取技术选型','勾选 technology:read，GET '+project+'/resources/prod/technologies 读取已公示模块。环境可换成 dev 或 test。','按 platform、category 和 module 查找记录。Web 读取 web，本地读取 windows 和 mac。'],
+      can.manageSettings && ['批量导入技术选型','同时授予 technology:read 和 technology:write。GET '+project+'/resources/prod/technologies 获取 revision。POST 同路径 /import，以 multipart 提交 file、revision、preview=true。','核对识别结果后改为 preview=false，带独立 Idempotency-Key。成功时返回 TECHNOLOGY_PUBLISHED，立即同步给成员。'],
       ...scope.developer.map(x=>[x.title, x.purpose+'\n授权范围　'+x.scopes+'\n'+x.route+'\n示例地址（请换成真实编号）\n'+(routes[x.id] || routes.plan), x.example]),
-      scope.developer.some(x=>x.id==='progress') && ['如何确认任务完成','在个人设置中另选「确认任务完成」。指定任务编号，明确告诉工具要记录进展、完成某个计划节点，还是确认整项任务完成。完成最后一个节点后，任务仍可继续。','如需一起提交，先写进展，再重新读取版本。仅有 completeTask 时用新请求号提交 {"revision":3,"summary":"已核对并交付"}。TASK_COMPLETED 表示已完成，SUBMITTED_FOR_TEST 表示待测试，后续仍需测试和归档。'],
+      scope.developer.some(x=>x.id==='progress') && ['如何确认任务完成','在个人设置中另选「确认任务完成」。指定任务编号，明确告诉工具要记录进展、完成某个计划节点，还是确认整项任务完成。完成最后一个节点后，任务仍可继续。','如需一起提交，先写进展，再重新读取版本。仅有 completeTask 时用新请求号提交 {"revision":3,"summary":"已核对并交付"}。TASK_COMPLETED 且 completed=true 表示已完成。' + (has('cases') ? 'SUBMITTED_FOR_TEST 表示待测试，后续仍需测试和归档。' : '') + ''],
       scope.developer.some(x=>x.id==='design'||x.id==='progress') && ['上传附件','使用对应对象路径下的 POST /files，multipart 表单字段为 file。需要 files:write 和该对象的写入权限。单文件不超过 20 MiB，暂存 24 小时，返回的 fileId 仅限当前项目、对象及本人。','每条记录最多 20 个附件。'],
       ['核对结果和重试','收到成功回执后核对编号和状态。网络中断先 GET ' + project + '/receipts/{原UUID}。同一操作重试必须沿用原键和正文，避免重复录入。409 表示版本或内容冲突，先比对差异，422 按 errors[].path 修正。','工具不再使用时，从个人设置撤销令牌。重新生成会立即停用旧值。']
     ], {kind:'开发者',links:['resources','tasks']})

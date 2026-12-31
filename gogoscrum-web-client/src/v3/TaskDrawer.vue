@@ -19,6 +19,7 @@ import DesignView from './DesignView.vue'
 import {aiText} from './resources'
 import {missgelProduction} from './projectPrompts'
 import { api, useMe, STATUS, taskSteps, taskStep, isGeneral, taskStatus, taskKind, PRIORITY, flags, day, full, changed, useLive, codeLabel } from './core'
+import RemoveIssue from './RemoveIssue.vue'
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => route.query.task)
@@ -30,7 +31,10 @@ async function copyAI(){
  const pid=route.params.projectId || task.project_id
  const published=await api.get('/projects/'+pid+'/resources/prod')
  if (t.value?.id!==task.id || !resourceIdentity.value.menus.includes('resources')) return
- const description=(task.description||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()
+ const description=[
+   (task.description||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim(),
+   task.criteria?.trim() && '通过条件　'+task.criteria.trim()
+ ].filter(Boolean).join('\n')
  const text=aiText(published.data||{},codeLabel(task.code,'TASK'),task.name,description,missgelProduction(pid))
  try{await navigator.clipboard.writeText(text);ElMessage.success('已复制当前任务的 AI 提示词')}
  catch{promptFallback.value=text}
@@ -49,6 +53,10 @@ async function load() {
   loading.value = true
   try {
     t.value = await api.get('/tasks/' + id.value)
+    if (t.value.direct_finish) {
+      if (['test','rounds','cases'].includes(tab.value)) tab.value = 'timeline'
+      if (['complete','tester','archive','reject'].includes(dlg.value)) dlg.value = ''
+    }
   } catch {
     close()
   } finally {
@@ -101,7 +109,7 @@ const finishing = ref(false)
 async function finish() {
   if (finishing.value) return
   finishing.value = true
-  try { await run('/finish', {}, '事务任务已完成') }
+  try { await run('/finish', {}, '任务已完成') }
   finally { finishing.value = false }
 }
 const startTest = async () => (await run('/test/start', {}, '已开始测试')) && (tab.value = 'test')
@@ -133,7 +141,7 @@ async function open(kind) {
 }
 /** 看板拖拽或其他页面的快捷入口：只打开对应操作，最终仍由服务端校验。 */
 function openIntent(k) {
-  if (k === 'cases' && !isGeneral(t.value)) {
+  if (k === 'cases' && !t.value.direct_finish) {
     tab.value = 'cases'
     return
   }
@@ -221,7 +229,7 @@ const editOpen = ref(false)
         <div class="title">
           <span class="code">{{ codeLabel(t.code, 'TASK') }}</span>
           <el-button v-if="!isGeneral(t) && t.code" link type="primary" size="small" @click="copyPrefix">复制提交前缀</el-button>
-          <el-button v-if="!isGeneral(t) && resourceIdentity.menus.includes('resources')" link type="primary" size="small" @click="copyAI">复制 AI 提示词</el-button>
+          <el-button v-if="!isGeneral(t) && resourceIdentity.menus.includes('resources')" link type="primary" size="small" title="自动带入任务编号、说明和通过条件，复制给开发工具完成开发与本地验证" @click="copyAI">复制 AI 提示词</el-button>
           <h2>{{ t.name }}</h2>
         </div>
         <div class="tools">
@@ -259,6 +267,7 @@ const editOpen = ref(false)
         <el-button v-if="has('designChecked')" type="warning" plain @click="designChecked">已核对设计变更</el-button>
         <el-button v-if="has('edit')" icon="Edit" @click="editOpen = true">修改信息</el-button>
         <el-button v-if="has('cancel')" type="danger" plain @click="open('cancel')">取消任务</el-button>
+        <RemoveIssue kind="tasks" :id="t.id" @removed="close"/>
       </div>
       <div v-if="has('complete') && why('complete') === '请先创建测试用例'" class="notice">
         任务还没有测试用例，请联系任务创建者 {{ t.creator_name }}。
@@ -288,8 +297,8 @@ const editOpen = ref(false)
               <h4>附件</h4>
               <Attach :model-value="t.files" readonly />
             </el-tab-pane>
-            <el-tab-pane v-if="!isGeneral(t)" :label="'测试用例 (' + t.case_count + ')'" name="cases"><TaskCases :task="t" @refresh="refresh" /></el-tab-pane>
-            <el-tab-pane v-if="!isGeneral(t)" label="测试记录" name="rounds"><TaskTest v-if="tab === 'rounds'" :task="t" mode="history" /></el-tab-pane>
+            <el-tab-pane v-if="!t.direct_finish" :label="'测试用例 (' + t.case_count + ')'" name="cases"><TaskCases :task="t" @refresh="refresh" /></el-tab-pane>
+            <el-tab-pane v-if="!t.direct_finish" label="测试记录" name="rounds"><TaskTest v-if="tab === 'rounds'" :task="t" mode="history" /></el-tab-pane>
             <el-tab-pane v-if="t.can_view_design" label="需求设计" name="design"><DesignView v-if="tab === 'design'" :task-id="t.id" /></el-tab-pane>
           </el-tabs>
         </section>
@@ -309,8 +318,8 @@ const editOpen = ref(false)
             <dd>{{ t.owner_name || '—' }}</dd>
             <dt>协助人</dt>
             <dd>{{ t.collaborator_names || '—' }}</dd>
-            <dt v-if="!isGeneral(t)">测试人</dt>
-            <dd v-if="!isGeneral(t)">{{ t.tester_name || '确认完成时再定' }}</dd>
+            <dt v-if="!t.direct_finish">测试人</dt>
+            <dd v-if="!t.direct_finish">{{ t.tester_name || '确认完成时再定' }}</dd>
             <dt>计划开始</dt>
             <dd>{{ t.planned_start ? day(t.planned_start) : '—' }}</dd>
             <dt>截止时间</dt>
@@ -325,7 +334,7 @@ const editOpen = ref(false)
             <dt>创建者</dt>
             <dd>{{ t.creator_name }} · {{ day(t.created_time) }}</dd>
             <template v-if="t.archived_at">
-              <dt>{{ isGeneral(t) ? '完成' : '归档' }}</dt>
+              <dt>{{ t.direct_finish ? '完成' : '归档' }}</dt>
               <dd>{{ t.archived_by_name }} · {{ day(t.archived_at) }}</dd>
             </template>
           </dl>

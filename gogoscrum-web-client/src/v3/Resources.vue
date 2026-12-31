@@ -12,6 +12,8 @@ import DeliveryFlow from './DeliveryFlow.vue'
 import Choice from './ResourceChoice.vue'
 import { installOptions } from './resourceOptions'
 import ResourceServices from './ResourceServices.vue'
+import TechnologyTable from './TechnologyTable.vue'
+import { technologyKey, mergeTechnologies } from './resources'
 
 const router = useRouter()
 const me = useMe(),
@@ -57,13 +59,37 @@ function link(c, f) {
 }
 const keyTitle = (f) => f.label.replace(/ (GiB|Mbps|%)$/, '')
 const value = (f) => [f.actual || f.goal, f.unit || f.label.match(/ (GiB|Mbps|%)$/)?.[1]].filter(Boolean).join(' ')
-function editTech() {
-  const { services, setup, verify, guide } = draft.value
-  tech.value = JSON.parse(JSON.stringify({ services, setup, verify, guide }))
+const trial = ref(null)
+watch(tab, value => {
+  trial.value = value === plan ? JSON.parse(JSON.stringify(draft.value)) : null
+}, { flush:'sync' })
+const excel = ref(), incoming = ref(null), importing = ref(false)
+const existing = computed(() => new Set(draft.value.technologies.map(technologyKey)))
+const matches = computed(() => incoming.value?.filter(x => existing.value.has(technologyKey(x))).length || 0)
+async function importExcel(event) {
+  const file=event.target.files?.[0]
+  event.target.value=''
+  if(!file || !edit.value) return
+  if(!/\.xlsx$/i.test(file.name) || file.size>5*1024*1024) return ElMessage.warning('请选择 5 MiB 以内的 .xlsx 文件')
+  const body=new FormData(), source=url.value, snapshot=snap.value
+  body.append('file',file)
+  importing.value=true
+  try {
+    const rows=await api.post(source+'/technologies/preview',body)
+    if(source===url.value && snapshot===snap.value && edit.value) incoming.value=rows
+  } finally { importing.value=false }
 }
-function updateTech() {
-  Object.assign(draft.value, tech.value)
-  tech.value = null
+async function applyExcel() {
+  const rows=mergeTechnologies(draft.value.technologies,incoming.value)
+  if(rows.length>500) return ElMessage.warning('合并后超过 500 项，请精简后重试')
+  if(await save({...draft.value,technologies:rows})) incoming.value=null
+}
+function editTech() {
+  const { services, technologies, setup, verify, guide } = draft.value
+  tech.value = JSON.parse(JSON.stringify({ services, technologies, setup, verify, guide }))
+}
+async function updateTech() {
+  if (await save({...draft.value, ...tech.value})) tech.value=null
 }
 const ask = async (text) =>
   ElMessageBox.confirm(text, '项目资源', { type: 'warning', confirmButtonText: '继续', cancelButtonText: '取消' }).then(
@@ -82,6 +108,7 @@ function unload(e) {
 onMounted(() => window.addEventListener('beforeunload', unload))
 onBeforeUnmount(() => window.removeEventListener('beforeunload', unload))
 function hydrate(res) {
+  incoming.value=null
   snap.value = res
   draft.value = normalizeResource(res.data)
   baseline.value = JSON.stringify(draft.value)
@@ -141,16 +168,15 @@ function open(c, type) {
   item.value = c
   editor.value = true
 }
-function apply(x) {
-  const items = draft.value.cards,
-    i = items.findIndex((c) => c.id === x.id)
-  if (i < 0) items.push(x)
-  else items[i] = x
-  editor.value = false
+async function apply(x) {
+  const cards = [...draft.value.cards], i = cards.findIndex(c => c.id===x.id)
+  if(i < 0) cards.push(x)
+  else cards[i]=x
+  if(await save({...draft.value,cards})) editor.value=false
 }
 async function remove(c) {
-  if (await ask('从编辑区移除「' + c.name + '」？已公示的版本将在下次公示后更新。'))
-    draft.value.cards = draft.value.cards.filter((x) => x.id !== c.id)
+  if(await ask('确认移除「'+c.name+'」？成员视图将同步更新。'))
+    await save({...draft.value,cards:draft.value.cards.filter(x => x.id!==c.id)})
 }
 async function preview() {
   busy.value = true
@@ -161,33 +187,34 @@ async function preview() {
     busy.value = false
   }
 }
-async function save(publish, payload = draft.value) {
-  if (
-    publish &&
-    !(await ask('将本环境可见资料公示给项目正式成员。如已取消卡片的公示，旧版也将不再展示。确认已去除敏感内容？'))
-  )
-    return
-  busy.value = true
+async function save(payload = draft.value) {
+  if (!edit.value || busy.value) return false
+  const key=url.value, snapshot=snap.value
+  busy.value=true
   try {
-    const res = await api.put(url.value, { revision: snap.value.revision, publish, data: payload })
-    hydrate(res)
-    member.value = null
-    if (publish) changed()
-    ElMessage.success(publish ? '已更新成员资源页' : '已保存，公示后成员可见')
+    const result=await api.put(key,{revision:snapshot.revision,publish:true,data:payload})
+    if(key!==url.value || snapshot!==snap.value) return false
+    hydrate(result)
+    member.value=null
+    changed()
+    ElMessage.success('已保存，成员视图已同步')
+    return true
   } finally {
-    busy.value = false
+    busy.value=false
   }
+}
+async function saveArchitecture(values) {
+  Object.assign(draft.value, values)
+  await save()
 }
 async function restore(ver) {
-  if (!(await ask('将这个版本载入编辑区，覆盖未保存的编辑。保存后将生成新版本。'))) return
-  const result = await api.get(url.value, { draft: true, version: ver })
-  if (result.data) {
-    draft.value = normalizeResource(result.data)
-    history.value = false
-  }
+  if (!(await ask('恢复版本 #'+ver+' 并同步更新成员视图？当前版本仍会保留在历史记录中。'))) return
+  const key=url.value
+  const result=await api.get(key,{draft:true,version:ver})
+  if(key===url.value && result.data && await save(normalizeResource(result.data))) history.value=false
 }
 async function adopted(next) {
-  await save(false, next)
+  if(!await save(next)) return
   tab.value = tabs[0]
   document.querySelector('.resourceTabs')?.scrollIntoView({ block: 'nearest' })
 }
@@ -229,8 +256,8 @@ const install = [
             dirty
               ? '尚未保存'
               : snap.revision
-                ? (Number(snap.published) ? '已公示' : '管理草稿') + ' · ' + snap.updated.slice(0, 16).replace('T', ' ')
-                : '尚未登记'
+                ? (Number(snap.published) ? '已同步' : '历史草稿，保存后将同步可见内容') + ' · ' + snap.updated.slice(0, 16).replace('T', ' ')
+                : '确认保存后，成员可见的内容自动更新'
           }}</span>
           <div class="actions">
             <el-dropdown trigger="click"
@@ -249,13 +276,10 @@ const install = [
                 </el-dropdown-menu></template
               ></el-dropdown
             >
-            <el-button v-if="dirty" @click="save(false)">保存草稿</el-button>
-            <el-button v-if="dirty || (snap.revision && !Number(snap.published))" type="primary" @click="save(true)"
-              >公示给成员</el-button
-            >
+            <el-button v-if="dirty || (snap.revision && !Number(snap.published))" type="primary" @click="save()">保存更改</el-button>
           </div>
         </div>
-        <ResourcePlanner v-if="edit && tab === plan" :data="draft" @done="adopted" />
+        <ResourcePlanner v-if="edit && tab === plan && trial" :data="trial" @done="adopted" />
         <template v-else-if="tab === tabs[0]">
           <div class="line sectionHead">
             <h3>{{ host && host.state !== '已到位' ? '推荐配置' : '资源配置' }}</h3>
@@ -310,18 +334,25 @@ const install = [
           <el-empty
             v-else
             :image-size="64"
-            :description="edit ? '已有资源可直接登记，未定型时使用选型助手' : '该环境尚未公示资源'" />
+            :description="edit ? '已有资源可直接登记，未定型时使用选型助手' : '该环境暂无可见资源'" />
           <div class="line sectionHead">
             <h3>技术选型</h3>
-            <el-button v-if="edit" type="primary" link @click="editTech">维护技术环境</el-button>
+            <div v-if="edit" class="actions">
+              <input hidden ref="excel" type="file" accept=".xlsx" @change="importExcel" />
+              <el-button type="primary" link icon="Upload" :loading="importing" @click="excel.click()">导入 Excel</el-button>
+              <el-button type="primary" link @click="editTech">维护技术环境</el-button>
+            </div>
           </div>
+          <TechnologyTable v-if="view.technologies?.length" :items="view.technologies" :categories="snap.technologyCategories" />
+          <p v-else-if="edit" class="hint">可导入 .xlsx，按分类、技术模块和各平台选型识别。确认导入后自动同步给成员。</p>
+          <h4 v-if="view.services.length && view.technologies?.length">运行环境与依赖</h4>
           <div class="stack" v-if="view.services.length">
             <div v-for="s in view.services" :key="s.name">
               <b>{{ s.name }} {{ s.version }}</b
               ><small>{{ s.mode }} {{ s.note }}</small>
             </div>
           </div>
-          <div v-else class="hint">尚未登记技术服务</div>
+          <div v-else-if="!view.technologies?.length && !edit" class="hint">该环境尚未登记技术选型</div>
           <details v-if="install.some(([key]) => view[key]) || (edit && repos.length)">
             <summary>开发环境与验证说明</summary>
             <template v-for="[k, title] in install" :key="k"
@@ -339,31 +370,43 @@ const install = [
           v-else-if="tab === tabs[1]"
           :data="view"
           :edit="edit"
-          @update="(v) => Object.assign(draft, v)" />
-        <DeliveryFlow v-else :key="env" :data="view" :edit="edit" @update="(v) => (draft.promptBody = v)" />
+          @update="saveArchitecture" />
+        <DeliveryFlow v-else :key="env" />
+        <el-dialog v-if="incoming && edit" :model-value="true" title="预览技术选型" width="min(1080px,96vw)"
+          top="5vh" :close-on-click-modal="false" @close="incoming=null">
+          <p>共 {{ incoming.length }} 项，新增 {{ incoming.length-matches }} 项，更新 {{ matches }} 项。相同应用端、分类和模块的内容会整行替换，其余模块保留。确认后成员立即可见。</p>
+          <div style="max-height:59vh;overflow:auto">
+            <TechnologyTable :items="incoming" :categories="snap.technologyCategories" :existing="existing" />
+          </div>
+          <template #footer><el-button @click="incoming=null">取消</el-button>
+            <el-button type="primary" :loading="busy" @click="applyExcel">确认导入并保存</el-button></template>
+        </el-dialog>
         <el-dialog
           v-if="tech && edit"
           :model-value="true"
           @close="tech = null"
           title="技术与环境"
-          width="min(870px,95vw)"
+          width="min(1080px,96vw)"
           top="5vh">
           <div class="res" style="max-height: 66vh; overflow: auto">
+            <TechnologyTable v-model:items="tech.technologies" :categories="snap.technologyCategories" manage />
+            <details><summary>运行环境与依赖</summary>
             <ResourceServices edit :items="tech.services" />
             <div v-for="[k, title] in install" :key="k">
               <h4>{{ title }}</h4>
               <Choice :label="title" v-model="tech[k]" :options="installOptions[k]" :limit="4000" />
             </div>
+            </details>
           </div>
           <template #footer
             ><el-button @click="tech = null">取消</el-button
-            ><el-button type="primary" @click="updateTech">确定</el-button></template
+            ><el-button type="primary" :loading="busy" @click="updateTech">保存技术环境</el-button></template
           ></el-dialog
         >
         <ResourceEditor v-if="editor && edit" :item="item" :initial-type="initialType" :cards="cards" @apply="apply" @close="editor = false" />
         <el-dialog v-model="history" title="最近 30 个版本" width="min(600px,95vw)">
           <div class="line" v-for="x in snap.history" :key="x.revision">
-            #{{ x.revision }}　{{ Number(x.published) ? '公示' : '草稿' }}　{{ String(x.created_at).slice(0, 19)
+            #{{ x.revision }}　{{ Number(x.published) ? '已同步' : '历史草稿' }}　{{ String(x.created_at).slice(0, 19)
             }}<el-button link type="primary" @click="restore(x.revision)">载入编辑区</el-button>
           </div>
         </el-dialog>

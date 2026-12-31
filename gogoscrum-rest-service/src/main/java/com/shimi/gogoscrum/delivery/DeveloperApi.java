@@ -33,6 +33,7 @@ public class DeveloperApi {
   private final TaskOutputs outputs;
   private final MemberApi members;
   private final DeveloperFiles files;
+  private final ResourceApi resources;
 
   public DeveloperApi(
       Delivery d,
@@ -42,7 +43,7 @@ public class DeveloperApi {
       TaskApi tasks,
       TaskOutputs outputs,
       MemberApi members,
-      DeveloperFiles files) {
+      DeveloperFiles files, ResourceApi resources) {
     this.d = d;
     this.access = access;
     this.flow = flow;
@@ -51,6 +52,7 @@ public class DeveloperApi {
     this.outputs = outputs;
     this.members = members;
     this.files = files;
+    this.resources = resources;
   }
 
   static ApiProblem missing() {
@@ -73,7 +75,7 @@ public class DeveloperApi {
     for (String project : g.projects()) {
       long p = num(project);
       var w = access.who(p);
-      if (!w.formal()) continue;
+      if (!access.developer(w)) continue;
       var info = d.one("SELECT name,code FROM project WHERE id=?", p);
       var caps = new ArrayList<String>();
       if (g.has("requirements:read") && access.seesRequirements(w)) {
@@ -84,6 +86,8 @@ public class DeveloperApi {
       }
       if (g.has("tasks:read")) caps.add("readTask");
       if (g.has("startup:read") && "MGL".equals(info.get("code"))) caps.add("readBailianStartup");
+      if (g.has("technology:read")) caps.add("readTechnology");
+      if (g.has("technology:write") && access.managesMembers(w)) caps.add("importTechnology");
       if (g.has("progress:write")) caps.add(w.pm() ? "addProgress" : "addProgressAsParticipant");
       if (g.has("tasks:complete")) caps.add(w.pm() ? "completeTask" : "completeTaskAsParticipant");
       if (g.has("files:write") && (caps.contains("saveDraftAsOwner") || g.has("progress:write")))
@@ -121,6 +125,7 @@ public class DeveloperApi {
   long resolve(long p, String code, boolean req) {
     grant().check(p, req ? "requirements:read" : "tasks:read");
     var w = access.formal(p);
+    allow(access.developer(w));
     String canonical =
         code.replaceFirst(req ? "(?i)-R([1-9][0-9]*)$" : "(?i)-T([1-9][0-9]*)$", "-$1");
     var ids =
@@ -179,6 +184,7 @@ public class DeveloperApi {
     long id = resolve(p, code, true);
     var r = flow.requirement(id, false);
     var w = access.formal(p);
+    allow(access.developer(w));
     boolean design = view.equals("design"), plan = view.equals("planning");
     valid(
         design || plan || view.equals("description"), "/view", "请选择 description、design 或 planning");
@@ -221,6 +227,7 @@ public class DeveloperApi {
             ? files.list(p, id, design, plan || num(r.get("design_version")) > 0)
             : List.of());
     if (plan) {
+      result.put("testingEnabled", access.testing(p));
       result.put("taskSetVersion", taskSet(id));
       result.put(
           "existingTasks",
@@ -257,10 +264,31 @@ WHERE i.requirement_id=? AND i.project_id=? AND i.type<>'REQUIREMENT'
     return result;
   }
 
+  private static final String TECH=P+"/resources/{env}/technologies";
+
+  @GetMapping(TECH)
+  public Object technology(@PathVariable long p,@PathVariable String env) {
+    grant().check(p,"technology:read");
+    allow(access.developer(access.formal(p)));
+    return resources.technologies(p,env);
+  }
+
+  @PostMapping(value=TECH+"/import", consumes="multipart/form-data")
+  public Object importTechnology(@PathVariable long p,@PathVariable String env,
+      @RequestParam MultipartFile file,@RequestParam int revision,@RequestParam(defaultValue="false") boolean preview,
+      @RequestHeader(value="Idempotency-Key",required=false) UUID key) {
+    scope(p,"technology");
+    byte[] bytes=TechnologyCatalog.bytes(file);
+    if(preview) return resources.importTechnology(p,env,revision,bytes,true);
+    valid(key!=null,"Idempotency-Key","请传入本次导入的 UUID");
+    return write(p,0,key,"technology",hash(env+":"+revision+":"+hash(bytes)),
+        () -> resources.importTechnology(p,env,revision,bytes,false));
+  }
+
   @GetMapping(P + "/startup/bailian")
   public BailianStartup.Config bailian(@PathVariable long p) {
     grant().check(p, "startup:read");
-    access.formal(p);
+    allow(access.developer(access.formal(p)));
     return BailianStartup.read(files, p);
   }
 
@@ -289,6 +317,7 @@ WHERE i.requirement_id=? AND i.project_id=? AND i.type<>'REQUIREMENT'
     out.put("revision", t.get("revision"));
     out.put("description", plain(t.get("description")));
     out.put("criteria", Objects.toString(t.get("criteria"), ""));
+    out.put("testingEnabled", !TaskApi.direct(t));
     out.put("completed", "ARCHIVED".equals(TaskFlow.status(t)));
     var actions = new ArrayList<String>();
     if (grant().has("progress:write") && canProgress(p, t)) actions.add("addProgress");
@@ -400,6 +429,13 @@ WHERE i.requirement_id=? AND i.project_id=? AND i.type<>'REQUIREMENT'
 
   void scope(long p, String operation) {
     var g = grant();
+    if(operation.equals("technology")) {
+      g.check(p,"technology:read");
+      g.check(p,"technology:write");
+      var who=access.formal(p);
+      allow(access.developer(who) && access.managesMembers(who));
+      return;
+    }
     boolean design = operation.startsWith("design");
     boolean batch = operation.equals("batch");
     g.check(p, design || batch ? "requirements:read" : "tasks:read");
@@ -425,6 +461,7 @@ WHERE i.requirement_id=? AND i.project_id=? AND i.type<>'REQUIREMENT'
     var g = grant();
     if (!g.projects().contains("" + p)) throw missing();
     var w = access.formal(p);
+    allow(access.developer(w));
     var rows =
         d.db.queryForList(
             "SELECT * FROM developer_receipt WHERE user_id=? AND project_id=? AND request_id=?",
@@ -435,6 +472,7 @@ WHERE i.requirement_id=? AND i.project_id=? AND i.type<>'REQUIREMENT'
     var row = rows.getFirst();
     String op = row.get("operation").toString();
     scope(p, op);
+    if (op.equals("technology")) return decode(row.get("response").toString());
     if (op.endsWith("Upload")) throw missing();
     long object = num(row.get("issue_id"));
     boolean taskOperation = op.equals("progress") || op.equals("complete");
@@ -489,6 +527,8 @@ VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE request_id=request_id
     if (!operation.endsWith("Upload")) {
       result.put("requestId", k);
       result.put("projectId", "" + p);
+    }
+    if (!operation.endsWith("Upload") && !operation.equals("technology")) {
       var info =
           d.one(
               """
@@ -715,7 +755,7 @@ FROM issue i JOIN issue_group g ON g.id=i.issue_group_id JOIN project pr ON pr.i
           allow(access.executes(access.formal(p), t));
           int revision = version(x, "revision");
           String summary = TaskFlow.text(text(x, "summary", true), 5000, "完成说明", true);
-          if (TaskApi.general(t)) {
+          if (TaskApi.direct(t)) {
             tasks.finishGeneral(issue, new TaskApi.Rev(revision), summary);
             return Map.of("result", "TASK_COMPLETED", "completed", true);
           }

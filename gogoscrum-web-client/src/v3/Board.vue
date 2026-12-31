@@ -80,8 +80,8 @@ const shown = computed(() => byMode(mode.value))
 const colors = ['#108c85','#526bc3','#a85887','#b87b30','#497aa5','#7853b2']
 const columns = computed(() => {
   if (group.value === 'none') {
-    return stages.filter(c => mode.value !== 'GENERAL' || !['TEST','WAIT_ARCHIVE'].includes(c.key)).map(c => ({
-      ...c, name: c.key === 'ARCHIVED' && mode.value === 'DEVELOPMENT' ? '已归档' : c.name,
+    return stages.filter(c => me.value.menus.includes('cases') && mode.value !== 'GENERAL' || !['TEST','WAIT_ARCHIVE'].includes(c.key)).map(c => ({
+      ...c, name: me.value.menus.includes('cases') && c.key === 'ARCHIVED' && mode.value === 'DEVELOPMENT' ? '已归档' : c.name,
       tasks:shown.value.filter(t => c.has.includes(t.status))
     }))
   }
@@ -98,7 +98,7 @@ const columns = computed(() => {
 const dragging = ref(null)
 const over = ref('')
 const open = (t, intent) => router.replace({ query: { ...route.query, task:t.id, ...(intent ? { intent } : {}) } })
-const target = (t,c) => group.value === 'none' && boardIntent(t.status,c.key,t.task_mode)
+const target = (t,c) => group.value === 'none' && boardIntent(t.status,c.key,t.direct_finish ? 'GENERAL' : t.task_mode)
 function dragStart(e,t) {
   if (group.value !== 'none') return e.preventDefault()
   dragging.value = t
@@ -117,7 +117,7 @@ function drop(c) {
 }
 </script>
 <template>
-  <Page class="work-board" title="看板" caption="事务任务可直接完成，开发任务通过测试后归档。">
+  <Page class="work-board" title="看板" :caption="me.menus.includes('cases') ? '事务任务可直接完成，开发任务通过测试后归档。' : '按状态或负责人跟进任务，办妥后直接完成。'">
     <template #actions>
       <el-button v-if="data.canCreate" type="primary" icon="Plus" @click="create()">新建任务</el-button>
     </template>

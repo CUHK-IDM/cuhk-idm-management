@@ -73,6 +73,7 @@ public class WorkApi {
   public List<Map<String, Object>> cases(
       @PathVariable long p, @RequestParam(required = false) Long sprintId, @RequestParam(required = false) String requirementId) {
     var w=a.read(p);
+    allow(a.testing(p));
     if(requirementId!=null) {
       allow(a.seesRequirements(w));
       if(!"INTERNAL".equals(requirementId))
@@ -159,7 +160,7 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
       case "dueSoon" -> num(r.get("due_in_days")) >= 0;
       case "blocked" -> Boolean.TRUE.equals(r.get("blocked"));
       case "stale" -> num(r.get("stale_days")) > 0;
-      case "noCase" -> !TaskApi.general(r) && num(r.get("case_count")) == 0 && TaskApi.OPEN.contains("" + r.get("status"));
+      case "noCase" -> !TaskApi.direct(r) && num(r.get("case_count")) == 0 && TaskApi.OPEN.contains("" + r.get("status"));
       case "risk" -> num(r.get("overdue_days")) > 0 || Boolean.TRUE.equals(r.get("blocked")) || num(r.get("stale_days")) > 0;
       default -> true;
     };
@@ -169,6 +170,7 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
   @GetMapping("/projects/{p}/output-feed")
   public Map<String,Object> outputFeed(@PathVariable long p) {
     a.readOutputs(p);
+    if (!a.testing(p)) return Map.of("outputs", tasks.outputs(p), "reports", List.of());
     var reports = Access.out(d.db.queryForList("""
         SELECT r.id,r.issue_id,r.round_no,r.concluded_at created_at,r.conclusion,
           t.sprint_id,s.name sprint_name,t.name task_name,CONCAT(p.code,'-',t.code) task_code,
@@ -190,6 +192,7 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
   @GetMapping("/projects/{p}/output-feed/reports/{id}")
   public Map<String,Object> report(@PathVariable long p, @PathVariable long id) {
     a.readOutputs(p);
+    allow(a.testing(p));
     var round = d.one("""
         SELECT r.case_snapshot FROM issue_test_round r
         JOIN issue t ON t.id=r.issue_id AND t.project_id=r.project_id
@@ -222,6 +225,11 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
         ORDER BY t.last_progress_at DESC,t.id DESC
         """,p)));
     result.put("outputs",tasks.outputs(p));
+    if (!a.testing(p)) {
+      result.put("rounds", List.of());
+      result.put("executions", List.of());
+      return result;
+    }
     result.put("rounds",Access.out(d.db.queryForList("""
         SELECT r.id,r.issue_id,r.round_no,r.tester_id,u.nickname tester_name,r.created_at,r.started_at,
           r.concluded_at,r.conclusion,JSON_LENGTH(r.case_snapshot) total,
@@ -262,7 +270,7 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
     for (var card : cards) {
       boolean participant = Access.is(card.get("owner_id"), w.user())
           || ((List<?>) card.get("collaborator_ids")).contains(String.valueOf(w.user()));
-      card.put("can_finish", TaskApi.general(card) && Set.of("TODO", "DEV").contains(card.get("status"))
+      card.put("can_finish", TaskApi.direct(card) && Set.of("TODO", "DEV").contains(card.get("status"))
           && w.formal() && (w.pm() || !w.restricted() || participant));
     }
     m.put("tasks", cards);
@@ -322,7 +330,7 @@ ORDER BY t.code DESC,c.seq LIMIT 3000
       if (Boolean.TRUE.equals(t.get("blocked"))) risks.add(risk("BLOCKED", 3, t, "存在未解除的阻塞"));
       if ("WAIT_ARCHIVE".equals(s)) risks.add(risk("WAIT_ARCHIVE", 2, t, "测试已通过，等待归档"));
       if ("WAIT_TEST".equals(s) && waited(t) >= 2) risks.add(risk("WAIT_TEST", 4, t, "待测试 " + waited(t) + " 天，测试人：" + t.get("tester_name")));
-      if (!TaskApi.general(t) && num(t.get("case_count")) == 0 && Set.of("TODO", "DEV").contains(s) && num(t.get("due_in_days")) >= 0)
+      if (!TaskApi.direct(t) && num(t.get("case_count")) == 0 && Set.of("TODO", "DEV").contains(s) && num(t.get("due_in_days")) >= 0)
         risks.add(risk("NO_CASE", 5, t, "没有测试用例，即将到期；创建者：" + t.get("creator_name")));
       if (num(t.get("stale_days")) > 0) risks.add(risk("STALE", 6, t, t.get("stale_days") + " 个工作日无进展"));
     }
@@ -478,7 +486,7 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
           "SELECT x.issue_id,x.created_at,x.milestone_id,LEFT(x.content,120) content,u.nickname FROM issue_progress x LEFT JOIN user u ON u.id=x.author_id"
               + " WHERE x.kind='PROGRESS' AND x.withdrawn_at IS NULL AND x.issue_id IN (" + in + ") ORDER BY x.created_at,x.id", idArgs)))
         points.computeIfAbsent("" + x.get("issue_id"), k -> new ArrayList<>()).add(x);
-      for (var x : Access.out(d.db.queryForList(
+      if (a.testing(p)) for (var x : Access.out(d.db.queryForList(
           "SELECT issue_id,round_no,concluded_at FROM issue_test_round WHERE conclusion='FAIL' AND issue_id IN (" + in + ")", idArgs)))
         fails.computeIfAbsent("" + x.get("issue_id"), k -> new ArrayList<>()).add(x);
     }
@@ -534,7 +542,9 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
         SELECT 'FLOW',h.issue_id,t.name,u.nickname,LEFT(h.note,120),h.created_at,h.id,h.new_stage='DONE'
         FROM issue_stage_history h JOIN issue t ON t.id=h.issue_id AND t.type<>'REQUIREMENT'
         LEFT JOIN user u ON u.id=h.actor
-        WHERE t.project_id=? AND (? IS NULL OR t.owner_id=? OR t.tester_id=? OR t.created_by_user_id=?
+        WHERE t.project_id=? AND (EXISTS (SELECT 1 FROM project pr WHERE pr.id=t.project_id AND pr.testing_enabled=1)
+          OR (COALESCE(h.old_stage,'')<>'TEST' AND h.new_stage<>'TEST'))
+          AND (? IS NULL OR t.owner_id=? OR t.tester_id=? OR t.created_by_user_id=?
             OR EXISTS(SELECT 1 FROM issue_collaborator c WHERE c.issue_id=t.id AND c.user_id=?))
       ) x ORDER BY at DESC,issue_id DESC,finished DESC,event_id DESC LIMIT 20
       """, p,user,user,user,user,user,p,user,user,user,user,user));
@@ -615,7 +625,7 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
           FROM issue_test_round r JOIN issue_case_result cr ON cr.round_id=r.id
           WHERE r.project_id=? AND cr.tester_id=? AND r.concluded_at IS NOT NULL
           GROUP BY r.issue_id
-        ) x ON x.issue_id=t.id
+        ) x ON x.issue_id=t.id AND p.testing_enabled=1
         LEFT JOIN (
           SELECT issue_id,COUNT(*) progress_count,MAX(created_at) last_submitted_at
           FROM issue_progress WHERE project_id=? AND author_id=? AND kind='PROGRESS' AND withdrawn_at IS NULL
@@ -648,15 +658,16 @@ WHERE r.project_id=? AND r.type='REQUIREMENT' AND r.requirement_status<>'CLOSED'
   public Map<String, Object> notifications(@RequestParam(required = false) Long projectId) {
     long u = d.uid();
     var m = new LinkedHashMap<String, Object>();
+    String visible = " AND (event_code NOT IN ('N07','N08','N09','N10') OR project_id IN (SELECT id FROM project WHERE testing_enabled=1))";
     m.put(
         "items",
         Access.out(
             d.db.queryForList(
                 "SELECT x.id,x.project_id,x.event_code,x.target_type,x.target_id,x.title,x.body,x.read_at,x.created_at,u.nickname actor_name"
-                    + " FROM notification x LEFT JOIN user u ON u.id=x.actor_id WHERE x.recipient_id=? AND (? IS NULL OR x.project_id=?)"
+                    + " FROM notification x LEFT JOIN user u ON u.id=x.actor_id WHERE x.recipient_id=? AND (? IS NULL OR x.project_id=?)" + visible
                     + " ORDER BY x.created_at DESC LIMIT 20",
                 u, projectId, projectId)));
-    m.put("unread", d.count("SELECT COUNT(*) FROM notification WHERE recipient_id=? AND read_at IS NULL AND (? IS NULL OR project_id=?)", u, projectId, projectId));
+    m.put("unread", d.count("SELECT COUNT(*) FROM notification WHERE recipient_id=? AND read_at IS NULL AND (? IS NULL OR project_id=?)" + visible, u, projectId, projectId));
     return m;
   }
 

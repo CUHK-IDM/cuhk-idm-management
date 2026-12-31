@@ -40,6 +40,8 @@ const grant = {
   projectIds: [id],
 };
 await pm.call(tokens, { ...grant, projectIds: [pid] }, "POST", 403);
+await dev.call(tokens, grant, "POST", 403);
+await pm.call(project + "/workflow/member-api", {enabled:true, revision:(await pm.call(project + "/me")).settings.permission_revision}, "PUT");
 const read = await dev.call(tokens, grant);
 const old = await pm.call(tokens, {
   ...grant,

@@ -1,7 +1,7 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Papa from 'papaparse'
-import { post } from '@/api/http'
+import { get, post } from '@/api/http'
 import { ElMessage } from 'element-plus'
 const emit = defineEmits(['done'])
 const open = ref(false),
@@ -10,7 +10,18 @@ const open = ref(false),
   rows = ref([]),
   result = ref([]),
   busy = ref(false)
-const sample = '用户名,姓名,小组,项目角色\ndev01,张三,研发一组,开发\nqa01,李四,公共支持组,测试\npd01,王五,,产品经理、开发'
+const testing = ref(false)
+const roleHint = computed(() => testing.value ? '产品经理、开发、测试或访客' : '产品经理、开发或访客')
+const sample = computed(() => '用户名,姓名,小组,项目角色\ndev01,张三,研发一组,开发' +
+  (testing.value ? '\nqa01,李四,公共支持组,测试' : '') + '\npd01,王五,,产品经理、开发')
+watch(project, async (id, _, onCleanup) => {
+  let current = true
+  onCleanup(() => { current = false })
+  testing.value = false
+  if (!id) return
+  const { data } = await get('/api/projects/' + id + '/me')
+  if (current) testing.value = data.menus.includes('cases')
+})
 // 项目角色可填多个，用顿号、逗号或分号分隔；「项目成员」按开发处理。项目经理和组长请在项目「成员与小组」中设置。
 const ROLES = { 产品经理: 'PRODUCT', 开发: 'DEV', 测试: 'TEST', 访客: 'GUEST', 项目成员: 'DEV' }
 const NAMES = { PRODUCT: '产品经理', DEV: '开发', TEST: '测试', GUEST: '访客' }
@@ -43,11 +54,11 @@ async function pick(e) {
   }
   const bad = parsed.data.find((r) => {
     const roles = parseRoles(r.项目角色)
-    return roles.includes('?') || (roles.includes('GUEST') && roles.length > 1)
+    return roles.includes('?') || (!testing.value && roles.includes('TEST')) || (roles.includes('GUEST') && roles.length > 1)
   })
   if (bad) {
     rows.value = []
-    ElMessage.error('「' + (bad.用户名 || '') + '」的项目角色有误：可填产品经理、开发、测试或访客，访客不能与其他角色同时填写')
+    ElMessage.error('「' + (bad.用户名 || '') + '」的项目角色有误，可填' + roleHint.value + '，访客不能与其他角色同时填写')
     return
   }
   rows.value = parsed.data.map((r) => ({
@@ -79,12 +90,12 @@ async function save() {
     width="min(720px,94vw)"
     :close-on-click-modal="false">
     <template v-if="!result.length"
-      ><p>请上传 UTF-8 CSV 文件。选择项目后会同时加入指定小组并设置项目角色（产品经理、开发、测试或访客，可多选），需要该项目的项目经理权限。项目经理和组长请导入后在项目「成员与小组」中设置。</p>
-      <el-select clearable v-model="project" placeholder="只建账号，暂不加入项目" aria-label="加入项目"
+      ><p>请先选择项目，再上传 UTF-8 CSV 文件。可填{{ roleHint }}。项目经理和组长请导入后在项目「成员与小组」中设置。不选项目时只创建账号。</p>
+      <el-select clearable v-model="project" @change="rows = []" placeholder="只建账号，暂不加入项目" aria-label="加入项目"
         ><el-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name"
       /></el-select>
       <p style="margin: 16px 0">
-        <input type="file" accept=".csv" @change="pick" /><el-button
+        <input :key="project" type="file" accept=".csv" @change="pick" /><el-button
           link
           type="primary"
           @click="download(sample, '成员模板.csv')"

@@ -26,6 +26,8 @@ public class PersonalTokens {
           "tasks:create",
           "progress:write",
           "startup:read",
+          "technology:read",
+          "technology:write",
           "files:read",
           "files:write");
   private static final SecureRandom RANDOM = new SecureRandom();
@@ -69,7 +71,7 @@ public class PersonalTokens {
                 + " WHERE p.deleted=0 AND m.user_id=? ORDER BY p.name",
             d.uid())) {
       var w = access.who(num(project.get("id")));
-      if (!w.formal()) continue;
+      if (!access.developer(w)) continue;
       var row = Access.out(project);
       row.put("scopes", available(w, project.get("code")));
       result.add(row);
@@ -80,6 +82,8 @@ public class PersonalTokens {
   Set<String> available(Access.Who w, Object projectCode) {
     var s = new LinkedHashSet<>(List.of("tasks:read", "progress:write", "tasks:complete", "files:write"));
     if ("MGL".equals(projectCode)) s.add("startup:read");
+    s.add("technology:read");
+    if (access.managesMembers(w)) s.add("technology:write");
     if (access.seesRequirements(w)) s.addAll(List.of("requirements:read", "files:read"));
     if (w.pm() || w.product()) s.addAll(List.of("design:write", "tasks:create"));
     return s;
@@ -104,6 +108,7 @@ public class PersonalTokens {
             && in.scopes().stream().allMatch(s -> s != null && ALL.contains(s)),
         "请选择有效权限");
     Set<String> scopes = new LinkedHashSet<>(in.scopes());
+    require(!scopes.contains("technology:write") || scopes.contains("technology:read"),"导入技术选型需要同时授权读取技术选型");
     require(
         !scopes.contains("design:write")
                 && !scopes.contains("files:read")
@@ -122,6 +127,7 @@ public class PersonalTokens {
     for (String project : in.projectIds()) {
       require(project != null && project.matches("[1-9][0-9]{0,18}"), "请选择有效项目");
       var who = access.formal(num(project));
+      allow(access.developer(who));
       allow(available(who, d.one("SELECT code FROM project WHERE id=?", who.project()).get("code")).containsAll(scopes));
     }
     byte[] random = new byte[32];

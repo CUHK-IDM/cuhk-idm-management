@@ -42,6 +42,7 @@ public class TeamApi {
     var list = new ArrayList<Map<String, String>>();
     Long p = input.projectId();
     if (p != null) allow(a.managesMembers(a.who(p)));
+    boolean testing = p != null && a.testing(p);
     for (var row : input.rows()) {
       require(
           row.username() != null
@@ -83,8 +84,9 @@ public class TeamApi {
         if ("GUEST".equals(role)) roles.add("GUEST");
         else if (row.roles() != null && !row.roles().isEmpty()) roles.addAll(row.roles());
         else roles.add("DEV");
+        require(testing || !roles.contains("TEST"), "该项目未开放此角色，请核对导入文件");
         require(Access.ROLES.containsAll(roles) && !roles.contains("PM") && !roles.contains("LEAD") && !roles.contains("ASSISTANT")
-            && (!roles.contains("GUEST") || roles.size() == 1), "导入角色只能是产品经理、开发、测试或访客；项目经理和组长请在项目成员中设置");
+            && (!roles.contains("GUEST") || roles.size() == 1), "请核对导入角色，项目经理和组长请在项目成员中设置");
         for (String r : roles) d.db.update("INSERT INTO project_member_role(member_id,role) VALUES(?,?)", mid, r);
       }
       d.log("CREATE_ACCOUNT", id);
@@ -102,11 +104,57 @@ public class TeamApi {
     return list;
   }
 
+  record Enrollment(Long userId, String username, String nickname, String password) {}
+
+  @GetMapping("/projects/{p}/member-candidates")
+  public List<Map<String,Object>> candidates(@PathVariable long p) {
+    allow(a.managesMembers(a.read(p)));
+    return Access.out(d.db.queryForList("""
+        SELECT u.id,u.username,u.nickname FROM user u WHERE u.enabled=1
+          AND NOT EXISTS (SELECT 1 FROM project_member m WHERE m.project_id=? AND m.user_id=u.id)
+        ORDER BY u.nickname,u.username
+        """,p));
+  }
+
+  @PostMapping("/projects/{p}/enroll")
+  public Map<String,String> enroll(@PathVariable long p, @RequestBody Enrollment in) {
+    allow(a.managesMembers(a.read(p)));
+    d.one("SELECT id FROM project WHERE id=? AND deleted=0 FOR UPDATE", p);
+    long uid;
+    if (in.userId() != null) {
+      require(in.username()==null && in.password()==null && in.nickname()==null, "请选择一种添加方式");
+      uid = in.userId();
+      require(d.any("SELECT 1 FROM user WHERE id=? AND enabled=1",uid), "账号不存在或已停用");
+    } else {
+      require(in.username()!=null && in.username().matches("[a-zA-Z0-9_.@-]{2,40}"), "请核对用户名格式");
+      require(filled(in.password()) && in.password().length()>=6
+          && in.password().getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=72, "初始密码至少 6 位，最多 72 字节");
+      require(!d.any("SELECT 1 FROM user WHERE username=?",in.username()), "用户名已存在，请选择已有账号");
+      var user = new User();
+      user.setUsername(in.username());
+      user.setNickname(filled(in.nickname()) ? TaskFlow.text(in.nickname(),40,"昵称",true) : in.username());
+      user.setPassword(in.password());
+      uid = users.create(user).getId();
+      d.log("CREATE_ACCOUNT", uid);
+    }
+    require(!d.any("SELECT 1 FROM project_member WHERE project_id=? AND user_id=?",p,uid),"该账号已是项目成员");
+    long mid = SnowflakeIdGenerator.nextId();
+    d.db.update("""
+        INSERT INTO project_member(id,project_id,user_id,role,join_channel,created_by_user_id,updated_by_user_id)
+        VALUES(?,?,?,'DEVELOPER','MANUAL',?,?)
+        """,mid,p,uid,d.uid(),d.uid());
+    d.db.update("INSERT INTO project_member_role(member_id,role) VALUES(?,'DEV')",mid);
+    d.db.update("UPDATE project SET permission_revision=permission_revision+1 WHERE id=?",p);
+    d.log("ADD_MEMBER", mid);
+    d.signal(p, "PERMISSION", p);
+    return Map.of("memberId", ""+mid,"userId",""+uid);
+  }
+
   @GetMapping("/projects/{p}/teams")
   public Map<String, Object> teams(@PathVariable long p) {
     var w = a.read(p);
     return Map.of(
-        "actions", Map.of("tiered", w.restricted(), "designReview", d.any("SELECT 1 FROM project WHERE id=? AND design_review_enabled=1",p), "canConfigure", a.managesMembers(w),
+        "actions", Map.of("testing", a.testing(p), "memberApi", d.any("SELECT 1 FROM project WHERE id=? AND member_api_enabled=1",p), "tiered", w.restricted(), "designReview", d.any("SELECT 1 FROM project WHERE id=? AND design_review_enabled=1",p), "canConfigure", a.managesMembers(w),
             "canEditTeams", a.managesMembers(w) || (!w.restricted() && w.formal()),
             "canCreate", w.formal(),
             "revision", d.count("SELECT permission_revision FROM project WHERE id=?",p)),

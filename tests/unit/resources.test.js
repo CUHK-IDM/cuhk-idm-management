@@ -113,7 +113,7 @@ describe('项目资源', () => {
     expect(root.children).toHaveLength(2)
     expect(root.children[1].children.map((n) => n.name)).toEqual(['DB', '缓存'])
   })
-  it('项目模板带入任务与技术选型，保留提交和人工审批限制', () => {
+  it('项目模板带入任务与技术选型，使用自动发布流程', () => {
     const p = aiText(
       {
         promptBody: '优先验证筛选',
@@ -124,7 +124,7 @@ describe('项目资源', () => {
       '查询',
       '条件清空'
     )
-    for (const text of ['优先验证筛选', 'Vue 3', '条件清空', '[OMS-T3]', '禁止代审']) expect(p).toContain(text)
+    for (const text of ['优先验证筛选', 'Vue 3', '条件清空', '[OMS-T3]', '自动构建和发布']) expect(p).toContain(text)
     expect(p).not.toContain('不要输出')
   })
   it('导出防表格公式注入，提示词保留真实任务编号', () => {
