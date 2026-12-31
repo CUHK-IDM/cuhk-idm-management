@@ -20,10 +20,12 @@ const editing = ref(false),
 const labels = {
   'tasks:read': '查看任务',
   'progress:write': '提交进展和成果',
-  'tasks:complete': '确认任务完成（直接完成或转入测试）',
+  'tasks:complete': '确认任务完成',
   'requirements:read': '读取需求和设计',
   'design:write': '保存设计草稿',
-  'tasks:create': '批量创建任务及用例',
+  'tasks:create': '批量创建任务',
+  'technology:read': '读取已公示技术选型',
+  'technology:write': '导入技术选型并同步给成员',
   'files:read': '读取需求附件',
   'startup:read': '读取 MissGel 百炼启动配置（含密钥）',
   'files:write': '上传附件'
@@ -35,6 +37,7 @@ const allowed = computed(() =>
 )
 const required = computed(() => {
   const deps = new Set()
+  if (scopes.value.includes('technology:write')) deps.add('technology:read')
   if (scopes.value.some((s) => ['progress:write', 'tasks:create', 'tasks:complete'].includes(s))) deps.add('tasks:read')
   if (scopes.value.some((s) => ['design:write', 'tasks:create', 'files:read'].includes(s)))
     deps.add('requirements:read')

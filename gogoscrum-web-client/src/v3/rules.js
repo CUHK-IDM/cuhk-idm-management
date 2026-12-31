@@ -62,10 +62,11 @@ export const BOARD_MOVES = {
   'ARCHIVED>DEV': 'reopen'
 }
 export const isGeneral = t => t?.task_mode === 'GENERAL'
+export const directFinish = t => isGeneral(t) || !!t?.direct_finish
 export const taskKind = t => isGeneral(t) ? '事务任务' : '开发任务'
-export const taskStatus = t => isGeneral(t) && t.status === 'ARCHIVED' ? '已完成' : STATUS[t.status]?.name
-export const taskSteps = t => isGeneral(t) ? [STEPS[0], STEPS[1], ['ARCHIVED','已完成']] : STEPS
-export const taskStep = t => isGeneral(t) && t.status === 'ARCHIVED' ? 3 : stepIndex(t.status)
+export const taskStatus = t => directFinish(t) && t.status === 'ARCHIVED' ? '已完成' : STATUS[t.status]?.name
+export const taskSteps = t => directFinish(t) ? [STEPS[0], STEPS[1], ['ARCHIVED','已完成']] : STEPS
+export const taskStep = t => directFinish(t) && t.status === 'ARCHIVED' ? 3 : stepIndex(t.status)
 export function boardIntent(status, column, mode) {
   if (mode === 'GENERAL') {
     if (column === 'ARCHIVED' && ['TODO', 'DEV'].includes(status)) return 'finish'

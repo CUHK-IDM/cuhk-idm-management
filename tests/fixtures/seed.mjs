@@ -23,6 +23,12 @@ assert.deepEqual(
   current.issueGroups.map((g) => g.stage),
   ['TODO', 'DEV', 'TEST', 'DONE']
 )
+for (const option of ['testing','member-api']) {
+  const root = '/projects/' + p.id
+  const state = await c.call(root + '/me')
+  assert.equal(Boolean(state.settings[option === 'testing' ? 'testing_enabled' : 'member_api_enabled']), false)
+  await c.call(root + '/workflow/' + option, {enabled:true,revision:state.settings.permission_revision},'PUT')
+}
 const t = await c.call('/projects/' + p.id + '/teams')
 assert.equal(t.teams.length, 3)
 assert.equal(t.categories.length, 7)

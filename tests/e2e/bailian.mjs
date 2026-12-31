@@ -22,7 +22,7 @@ try {
   assert(text.includes('/api/developer/v1' + path + '/startup/bailian'))
   assert(text.includes('05 部署运维') && text.includes('startup:read'))
   assert(!/mgp_|demo-only-|DASHSCOPE_API_KEY=/.test(text))
-  await launch.getByText('提交与在线测试').click()
+  await launch.getByText('提交与正式上线').click()
   await link.waitFor({state:'hidden'})
   console.log('MGL 启动提示词、动态项目地址、配置下载入口及场景切换 OK')
 } finally {

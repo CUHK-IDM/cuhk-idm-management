@@ -289,6 +289,15 @@ SELECT 1 FROM project_member m WHERE m.project_id=? AND (
     return w.pm() || (w.formal() && w.leads(t.get("team_id")));
   }
 
+  public boolean testing(long p) {
+    return d.any("SELECT 1 FROM project WHERE id=? AND deleted=0 AND testing_enabled=1", p);
+  }
+
+  public boolean developer(Who w) {
+    return w.formal() && (managesMembers(w) ||
+        d.any("SELECT 1 FROM project WHERE id=? AND deleted=0 AND member_api_enabled=1", w.project()));
+  }
+
   public boolean managesMembers(Who w) {
     return w.realPm() || w.admin();
   }

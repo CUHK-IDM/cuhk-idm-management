@@ -36,7 +36,7 @@ const value = computed({
     <el-option v-for="o in extra" :key="o.value" :label="o.label" :value="o.value" />
     <el-option v-for="x in list" :key="x.user_id" :label="x.nickname" :value="x.user_id">
       <span>{{ x.nickname }}</span>
-      <span class="role">{{ props.selfTesters.includes(x.user_id) ? '自测 · ' : '' }}{{ x.roles.map((r) => ROLE[r]).join('、') }}</span>
+      <span class="role">{{ props.selfTesters.includes(x.user_id) ? '自测 · ' : '' }}{{ x.roles.filter(r => me.menus.includes('cases') || r!=='TEST').map((r) => ROLE[r]).join('、') || '成员' }}</span>
     </el-option>
   </el-select>
 </template>

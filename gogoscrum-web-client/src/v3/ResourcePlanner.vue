@@ -266,7 +266,7 @@ function exportPlan(x) {
       title="确认选型并登记待采购资源"
       width="min(720px,95vw)"
       append-to-body>
-      <p>确认后保存为待采购草稿。人工调整过的配置会保留，公示后成员可见。</p>
+      <p>确认后保存为待采购资源，成员可见的配置将自动更新。保留手动调整过的配置。</p>
       <div v-for="r in matching?.rows" :key="r.key" style="margin: 15px 0">
         <b>{{ r.key }}</b
         >　{{ summary(r) }}

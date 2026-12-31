@@ -8,15 +8,7 @@
       @open="init"
       @close="$emit('onDrawerClosed')">
       <div class="project-members-drawer-content">
-        <el-button
-          class="inviteButton"
-          type="primary"
-          size="large"
-          @click="showUserPicker"
-          :disabled="!isOwner"
-          :title="$t('projectMember.onlyOwnerCanInvite')">
-          {{ project ? $t('projectMember.invite') : $t('projectMember.noProjectSelected') }}
-        </el-button>
+        <EnrollMember v-if="identity.can.manageMembers" @added="refreshEnrollment" />
         <el-table
           class="user-table"
           :data="selectedUserList"
@@ -102,12 +94,16 @@
   </div>
 </template>
 <script>
+import EnrollMember from '@/v3/EnrollMember.vue'
+import { useMe } from '@/v3/core'
 import { projectApi } from '@/api/project.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import UserPicker from '@/components/user/UserPicker.vue'
 import Avatar from '@/components/common/Avatar.vue'
 export default {
+  setup() { return { identity: useMe() } },
   components: {
+    EnrollMember,
     Avatar,
     UserPicker
   },
@@ -143,7 +139,7 @@ export default {
       if (newValue?.projectMembers) {
         let projectMember = newValue.projectMembers.find((member) => member.user.id == this.currentUser.id)
 
-        if (projectMember.role == 'OWNER') {
+        if (projectMember?.role == 'OWNER') {
           this.isOwner = true
         } else {
           this.isOwner = false
@@ -174,6 +170,10 @@ export default {
       this.selectedUserList.forEach((projectMember) => {
         this.selectedUserIdList.push(projectMember.user.id)
       })
+    },
+    refreshEnrollment(members) {
+      this.selectedUserList = members
+      this.initSelectedUserIds()
     },
     pickedUser(user) {
       let projectMember = {

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Management 个人开发者接口",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   "servers": [
     {
@@ -941,7 +941,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Receipt"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Receipt"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TechnologyReceipt"
+                    }
+                  ]
                 }
               }
             }
@@ -1081,10 +1088,12 @@
                             "tasks:complete",
                             "startup:read",
                             "files:read",
-                            "files:write"
+                            "files:write",
+                            "technology:read",
+                            "technology:write"
                           ]
                         },
-                        "maxItems": 7,
+                        "maxItems": 11,
                         "minItems": 1,
                         "uniqueItems": true
                       }
@@ -1190,6 +1199,161 @@
         },
         "description": "需要 tasks:read、tasks:complete 和当前任务的 completeTask 操作。明确确认整项任务时单独提交。仅 TASK_COMPLETED 表示终态，SUBMITTED_FOR_TEST 仍待测试。"
       }
+    },
+    "/projects/{projectId}/resources/{env}/technologies": {
+      "get": {
+        "operationId": "readTechnology",
+        "summary": "读取当前环境的成员可见技术选型及分类目录，需要 technology:read",
+        "security": [
+          {
+            "personalToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "env",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "prod",
+                "dev",
+                "test"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TechnologyList"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "项目、角色或令牌未授权"
+          },
+          "422": {
+            "description": "环境、工作簿或技术选型无效"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/resources/{env}/technologies/import": {
+      "post": {
+        "operationId": "importTechnology",
+        "summary": "预览或合并 Excel 技术选型，保存后自动对成员可见",
+        "description": "仅系统管理员和项目经理。需要 technology:read 和 technology:write。预览时设置 preview=true。实际写入须提供 Idempotency-Key，建议先预览。",
+        "security": [
+          {
+            "personalToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "env",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "prod",
+                "dev",
+                "test"
+              ]
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "实际写入必填。重试沿用原 UUID、版本号和文件。",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": ".xlsx，最多 5 MiB、500 项"
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "preview": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                },
+                "required": [
+                  "file",
+                  "revision"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/TechnologyPreview"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TechnologyReceipt"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "项目、角色或令牌未授权"
+          },
+          "409": {
+            "description": "版本变化、存在历史私有草稿或请求号冲突"
+          },
+          "422": {
+            "description": "环境、工作簿或技术选型无效"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1247,10 +1411,12 @@
                 "tasks:complete",
                 "startup:read",
                 "files:read",
-                "files:write"
+                "files:write",
+                "technology:read",
+                "technology:write"
               ]
             },
-            "maxItems": 7,
+            "maxItems": 11,
             "minItems": 1,
             "uniqueItems": true
           }
@@ -1324,10 +1490,12 @@
                   "tasks:complete",
                   "startup:read",
                   "files:read",
-                  "files:write"
+                  "files:write",
+                  "technology:read",
+                  "technology:write"
                 ]
               },
-              "maxItems": 7,
+              "maxItems": 11,
               "minItems": 1,
               "uniqueItems": true
             },
@@ -1404,10 +1572,12 @@
                 "tasks:complete",
                 "startup:read",
                 "files:read",
-                "files:write"
+                "files:write",
+                "technology:read",
+                "technology:write"
               ]
             },
-            "maxItems": 7,
+            "maxItems": 11,
             "minItems": 1,
             "uniqueItems": true
           },
@@ -1519,6 +1689,10 @@
               "$ref": "#/components/schemas/Attachment"
             },
             "minItems": 0
+          },
+          "testingEnabled": {
+            "type": "boolean",
+            "description": "拆解上下文返回项目测试开关。关闭时省略 testerId 和 cases。"
           },
           "existingTasks": {
             "type": "array",
@@ -1987,6 +2161,10 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "testingEnabled": {
+            "type": "boolean",
+            "description": "此任务是否经过测试流程。按任务编号和 actions 操作，完成状态以回执为准。"
+          },
           "projectId": {
             "$ref": "#/components/schemas/Id"
           },
@@ -2414,6 +2592,174 @@
           "message"
         ],
         "description": "仅用于 COMMIT，新增和删除行数须成对传入。"
+      },
+      "Technology": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "Web应用",
+              "本地应用"
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "web": {
+            "type": "string"
+          },
+          "windows": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "platform",
+          "category",
+          "module"
+        ],
+        "description": "Web 应用填写 web，本地应用至少填写 windows、mac 之一。平台、分类和模块共同标识一条选型。"
+      },
+      "TechnologyList": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "prod",
+              "dev",
+              "test"
+            ]
+          },
+          "categories": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "technologies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Technology"
+            }
+          }
+        },
+        "required": [
+          "revision",
+          "environment",
+          "categories",
+          "technologies"
+        ]
+      },
+      "TechnologyPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "result": {
+            "const": "PREVIEW"
+          },
+          "added": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "technologies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Technology"
+            }
+          }
+        },
+        "required": [
+          "revision",
+          "result",
+          "added",
+          "matched",
+          "technologies"
+        ]
+      },
+      "TechnologyReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "result": {
+            "const": "TECHNOLOGY_PUBLISHED"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "prod",
+              "dev",
+              "test"
+            ]
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "added": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "projectId",
+          "requestId",
+          "revision",
+          "result",
+          "environment",
+          "total",
+          "added",
+          "matched"
+        ]
       }
     }
   }

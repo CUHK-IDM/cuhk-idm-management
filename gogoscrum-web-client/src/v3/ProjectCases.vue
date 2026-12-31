@@ -65,8 +65,19 @@ async function load() {
   else await loadCases()
 }
 watch(() => [cq.sprintId, cq.requirementId], loadCases)
-useLive(load)
-load()
+const enabled = computed(()=>me.value.menus.includes('cases'))
+function refresh() {
+  if (!me.value.userId) return
+  if (!enabled.value) {
+    generation++
+    request++
+    creating.value = false
+    return router.replace(project + '/tasks')
+  }
+  return load()
+}
+useLive(refresh)
+watch(()=>[me.value.userId,enabled.value],refresh,{immediate:true})
 function open(row) {
   router.replace({ query: { ...route.query, task: row.task_id, intent: 'cases' } })
 }
@@ -117,7 +128,7 @@ watch(shownCases, (rows) => {
 })
 </script>
 <template>
-  <Page title="测试用例" caption="按任务查看测试步骤和最近结果。点击任务名称可编辑、复制或补充用例。">
+  <Page v-if="enabled" title="测试用例" caption="按任务查看测试步骤和最近结果。点击任务名称可编辑、复制或补充用例。">
     <template #actions>
       <span v-if="me.can.formal && checking" class="delivery-muted">正在加载可添加用例的任务…</span>
       <el-button v-else-if="me.can.formal && failed" @click="load">重新加载可选任务</el-button>

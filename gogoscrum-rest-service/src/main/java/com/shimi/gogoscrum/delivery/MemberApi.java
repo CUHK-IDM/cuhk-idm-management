@@ -30,7 +30,8 @@ public class MemberApi {
     if (w.formal() || w.admin()) menus.add("sprints");
     if (a.seesRequirements(w)) menus.add("requirements");
     menus.add("tasks");
-    menus.add("cases");
+    boolean testing = a.testing(p);
+    if (testing) menus.add("cases");
     // 成果继续登记，暂时不展示独立汇总页。
     menus.add("discussions");
     if (w.formal() || w.admin()) menus.add("resources");
@@ -52,7 +53,8 @@ public class MemberApi {
             Map.entry("pm", w.pm()),
             Map.entry("product", w.product()),
             Map.entry("lead", w.lead()),
-            Map.entry("tester", w.tester()),
+            Map.entry("tester", testing && w.tester()),
+            Map.entry("developer", a.developer(w)),
             Map.entry("formal", w.formal()),
             Map.entry("manageMembers", a.managesMembers(w)),
             Map.entry("manageSettings", w.realPm() || w.admin()),
@@ -66,7 +68,7 @@ public class MemberApi {
     m.put(
         "settings",
         d.db.queryForMap(
-            "SELECT due_soon_days,stale_days,permission_revision,design_review_enabled FROM project WHERE id=?", p));
+            "SELECT due_soon_days,stale_days,permission_revision,design_review_enabled,testing_enabled,member_api_enabled FROM project WHERE id=?", p));
     return m;
   }
 
@@ -80,7 +82,7 @@ public class MemberApi {
         SELECT 1 FROM issue i WHERE i.project_id=? AND i.type<>'REQUIREMENT'
         AND (i.owner_id=? OR EXISTS (SELECT 1 FROM issue_collaborator c WHERE c.issue_id=i.id AND c.user_id=?))
         """,p,w.user(),w.user())));
-    scope.put("tests", w.formal() && (w.pm() || w.tester() || d.any(
+    scope.put("tests", a.testing(p) && w.formal() && (w.pm() || w.tester() || d.any(
         "SELECT 1 FROM issue WHERE project_id=? AND tester_id=?",p,w.user())));
     scope.put("designs", a.seesRequirements(w) && w.formal() && (!w.restricted() || d.any(
         "SELECT 1 FROM issue WHERE project_id=? AND type='REQUIREMENT' AND owner_id=?",p,w.user())));
@@ -98,7 +100,13 @@ public class MemberApi {
       scope.put("codeRepositories", repositories);
       scope.put("projectCode", d.one("SELECT code FROM project WHERE id=?", p).get("code"));
     }
-    scope.put("developer",developerGuide.chapters(w,Boolean.TRUE.equals(scope.get("designs")),Boolean.TRUE.equals(scope.get("participates"))));
+    if (a.developer(w)) {
+      // Managers can prepare templates before work is assigned. Actual writes still require the issue action.
+      boolean manager = a.managesMembers(w);
+      scope.put("developer", developerGuide.chapters(w,
+          manager || Boolean.TRUE.equals(scope.get("designs")),
+          manager || Boolean.TRUE.equals(scope.get("participates"))));
+    }
     return scope;
   }
 
@@ -139,6 +147,8 @@ WHERE m.project_id=? ORDER BY FIELD(m.role,'OWNER','MANAGER','DEVELOPER','GUEST'
     require(Access.ROLES.containsAll(in.roles()), "无效的角色");
     var roles = new TreeSet<String>(Comparator.comparingInt(Access.ROLES::indexOf));
     roles.addAll(in.roles());
+    if (!a.testing(p) && roles.contains("TEST"))
+      require(a.roles(mid, "" + row.get("role")).contains("TEST"), "当前项目未开启测试流程");
     require(!roles.contains("GUEST") || roles.size() == 1, "访客不能同时拥有其他角色");
     require(!roles.contains("ASSISTANT") || Collections.disjoint(roles, Set.of("PM","PRODUCT","LEAD")),
         "项目助理可兼任开发、测试，不能兼任审批和管理角色");
@@ -198,6 +208,33 @@ WHERE m.project_id=? ORDER BY FIELD(m.role,'OWNER','MANAGER','DEVELOPER','GUEST'
         "UPDATE project SET design_review_enabled=?, permission_revision=permission_revision+1 WHERE id=? AND permission_revision=?",
         in.enabled(), p, in.revision()) != 1) throw conflict();
     d.log(in.enabled() ? "DESIGN_REVIEW_ON" : "DESIGN_REVIEW_OFF", p);
+    d.signal(p, "PERMISSION", p);
+  }
+
+  @PutMapping("/projects/{p}/workflow/{feature}")
+  public void workflow(@PathVariable long p, @PathVariable String feature, @RequestBody Switch in) {
+    allow(a.managesMembers(a.who(p)));
+    require(in.enabled() != null && Set.of("testing","member-api").contains(feature), "请核对开关");
+    boolean testing = feature.equals("testing");
+    String column = testing ? "testing_enabled" : "member_api_enabled";
+    if (in.revision() == null || d.db.update(
+        "UPDATE project SET " + column + "=?, permission_revision=permission_revision+1"
+            + " WHERE id=? AND deleted=0 AND permission_revision=?",
+        in.enabled(), p, in.revision()) != 1) throw conflict();
+    if (testing && !in.enabled()) {
+      // Return ongoing reviews to the owner, retaining prior rounds and case evidence.
+      d.db.update("""
+UPDATE issue i
+JOIN issue_group g ON g.id=i.issue_group_id AND g.project_id=i.project_id
+JOIN issue_group dev ON dev.project_id=i.project_id AND dev.stage='DEV'
+SET i.issue_group_id=IF(g.stage='TEST',dev.id,i.issue_group_id),
+    i.sub_status=IF(g.stage='TEST',NULL,i.sub_status),
+    i.stage_since=IF(g.stage='TEST',NOW(),i.stage_since),
+    i.tester_id=NULL, i.revision=i.revision+1
+WHERE i.type<>'REQUIREMENT' AND g.stage<>'DONE' AND i.project_id=? AND (g.stage='TEST' OR i.tester_id IS NOT NULL)
+""", p);
+    }
+    d.log((testing ? "TESTING_" : "MEMBER_API_") + (in.enabled() ? "ON" : "OFF"), p);
     d.signal(p, "PERMISSION", p);
   }
 

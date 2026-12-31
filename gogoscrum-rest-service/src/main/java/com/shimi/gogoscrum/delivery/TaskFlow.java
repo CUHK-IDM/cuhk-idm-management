@@ -38,7 +38,7 @@ public class TaskFlow {
   /** 读取任务（不含需求），可选择加行锁。 */
   public Map<String, Object> task(long id, boolean lock) {
     return d.one(
-        "SELECT i.*,g.stage FROM issue i JOIN issue_group g ON g.id=i.issue_group_id"
+        "SELECT i.*,g.stage,p.testing_enabled FROM issue i JOIN project p ON p.id=i.project_id JOIN issue_group g ON g.id=i.issue_group_id"
             + " WHERE i.id=? AND i.type<>'REQUIREMENT'"
             + (lock ? " FOR UPDATE" : ""),
         id);

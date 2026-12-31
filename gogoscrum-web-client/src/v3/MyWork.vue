@@ -13,6 +13,7 @@ const route = useRoute()
 const router = useRouter()
 const p = route.params.projectId
 const me = useMe()
+const testing = computed(() => me.value.menus.includes('cases'))
 const data = ref(null)
 const bucket = ref('')
 const historyTab = ref('tasks')
@@ -36,7 +37,9 @@ const BUCKETS = [
   ['completed', '已完成', '查看完成任务与我的进展', 'success']
 ]
 const visibleBuckets = computed(() =>
-  BUCKETS.filter(([k]) => (k === 'archive' ? me.value.can?.pm : k === 'test' ? me.value.can?.tester || count(k) : true))
+  BUCKETS.filter(([k]) => testing.value || !['test','archive','waiting'].includes(k))
+    .filter(([k]) => (k === 'archive' ? me.value.can?.pm : k === 'test' ? me.value.can?.tester || count(k) : true))
+    .map(([k, name, tip, color]) => [k, name, k === 'todo' && !testing.value ? '已延期或今天到期' : tip, color])
 )
 const count = (k) => k === 'completed' ? data.value?.completed?.length || 0 : (data.value?.tasks || []).filter((t) => t.buckets.includes(k)).length
 const shown = computed(() => bucket.value === 'completed' ? data.value.completed : (data.value?.tasks || []).filter((t) => (bucket.value ? t.buckets.includes(bucket.value) : !t.buckets.every((b) => b === 'waiting'))))
@@ -63,7 +66,7 @@ const overdueCount = computed(() => (data.value?.tasks || []).filter((t) => t.ov
 // 主要动作
 function main(t) {
   const self = me.value.userId
-  if (isGeneral(t) && t.participant) return t.blocked ? ['查看阻塞',''] : ['完成任务', 'finish']
+  if (t.direct_finish && t.participant) return t.blocked ? ['查看阻塞',''] : ['完成任务', 'finish']
   if (t.status === 'TODO' && t.participant) return ['开始任务', 'start']
   if (t.status === 'DEV' && t.participant) return [t.case_count ? '确认完成' : '查看（缺用例）', t.case_count ? 'complete' : '']
   if (t.status === 'WAIT_TEST' && t.tester_id === self) return ['开始测试', 'startTest']
@@ -79,15 +82,15 @@ const nodeText = (t) => {
 }
 const role = (t) => {
   const self = me.value.userId
-  if (t.participant && t.tester_id === self) return '开发与自测'
+  if (testing.value && t.participant && t.tester_id === self) return '开发与自测'
   if (t.owner_id === self) return '负责'
   if ((t.collaborator_ids || []).includes(self)) return '协助'
-  if (t.tester_id === self) return '测试'
+  if (testing.value && t.tester_id === self) return '测试'
   return ''
 }
 </script>
 <template>
-  <Page :title="hello" :caption="data ? '你在本项目的角色：' + (data.roles || []).map((r) => ROLE[r]).join('、') + (overdueCount ? '。有 ' + overdueCount + ' 项任务已延期，请优先处理' : '') : ''">
+  <Page :title="hello" :caption="data ? '你在本项目的角色：' + ((data.roles || []).filter(r => testing || r!=='TEST') .map((r) => ROLE[r]).join('、') || '成员') + (overdueCount ? '。有 ' + overdueCount + ' 项任务已延期，请优先处理' : '') : ''">
     <div v-if="data">
       <div class="buckets">
         <div v-for="[k, name, tip, color] in visibleBuckets" :key="k" class="bucket" :class="[color, { on: bucket === k }]" role="button" tabindex="0" :title="tip" @click="selectBucket(k)" @keydown.enter="selectBucket(k)">
@@ -129,7 +132,7 @@ const role = (t) => {
           <el-radio-button value="tasks">完成任务 · {{ count('completed') }}</el-radio-button>
           <el-radio-button value="progress">我的进展 · {{ data.progressCount }}</el-radio-button>
         </el-radio-group>
-        <span class="muted">{{ showProgress ? '含进行中任务，按提交时间排序。不统计评论、已撤回进展及取消的任务。' : '已完成事务、已归档开发任务和本人已完成测试的任务，每项只计一次。' }}</span>
+        <span class="muted">{{ showProgress ? '含进行中任务，按提交时间排序。不统计评论、已撤回进展及取消的任务。' : !testing ? '统计本人负责或协助的已完成任务，每项只计一次。' : '已完成事务、已归档开发任务和本人已完成测试的任务，每项只计一次。' }}</span>
       </div>
       <MyProgress v-if="showProgress" :snapshot="data" @open="open" />
       <template v-else>
@@ -140,7 +143,7 @@ const role = (t) => {
           <div class="tc-name">{{ codeLabel(t.code) }} · {{ t.name }}</div>
           <div class="tc-sub">我提交了 {{ t.progress_count }} 条进展<template v-if="t.last_submitted_at"> · 最近提交 {{ full(t.last_submitted_at) }}</template></div>
           <div v-if="t.tested_at" class="tc-sub">已完成 {{ t.rounds }} 轮测试 · 最近一次 {{ full(t.tested_at) }}</div>
-          <div v-if="t.archived_at" class="tc-sub">{{ isGeneral(t) ? '事务已完成' : '任务已归档' }} · {{ full(t.archived_at) }}</div>
+          <div v-if="t.archived_at" class="tc-sub">{{ isGeneral(t) ? '事务已完成' : testing ? '任务已归档' : '任务已完成' }} · {{ full(t.archived_at) }}</div>
         </div>
         <template v-else>
         <div class="tc-main">

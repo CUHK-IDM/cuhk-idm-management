@@ -192,7 +192,7 @@ watch(
             aria-label="搜索帮助手册" />
           <el-button v-if="local" text type="primary" @click="jump(local.id)">本页指南 · {{ local.title }}</el-button>
           <el-button v-if="byId('developer')" text type="primary" @click="jump('developer')">开发者手册</el-button>
-          <span class="role">{{ scope.roleNames.join(' · ') || '管理员' }}</span>
+          <span class="role">{{ scope.roleNames.filter(r=>scope.menus.includes('cases') || r!=='测试').join(' · ') || (scope.admin ? '管理员' : '成员') }}</span>
         </div>
         <div v-if="current" class="chapters">
           <nav aria-label="手册目录">

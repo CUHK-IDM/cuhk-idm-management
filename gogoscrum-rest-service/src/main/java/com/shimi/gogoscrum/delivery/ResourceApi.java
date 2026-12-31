@@ -9,6 +9,7 @@ import java.util.*;
 import java.util.regex.Pattern;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/projects/{p}/resources/{env}")
@@ -57,10 +58,12 @@ public class ResourceApi {
     }
     var services = pub.putArray("services");
     for (var s : data.path("services")) services.add(strings(s,"name","version","mode","note"));
+    var technologies = pub.putArray("technologies");
+    for (var t : data.path("technologies")) technologies.add(strings(t,TechnologyCatalog.FIELDS));
     return pub;
   }
 
-  private static void inspect(JsonNode n, int depth) {
+  static void inspect(JsonNode n, int depth) {
     require(depth < 9,"资料层级过多");
     if (n.isTextual()) {
       require(n.textValue().length()<=5000,"单项说明过长");
@@ -101,6 +104,7 @@ public class ResourceApi {
     require(data!=null && data.isObject() && data.path("cards").isArray() && data.path("services").isArray(),"资料结构无效");
     require(data.path("cards").size()<=150 && data.path("services").size()<=60 && data.toString().length()<=350000,"资源资料过大");
     inspect(data,0);
+    TechnologyCatalog.check(data.path("technologies"));
     if (data.has("promptBody")) require(data.path("promptBody").isTextual()
         && data.path("promptBody").textValue().length()<=4000, "开发提示词需为 4000 字以内的文本");
     String routes = data.path("deployedRoutes").asText("").strip();
@@ -135,6 +139,12 @@ public class ResourceApi {
     for (var s : data.path("services")) require(!s.path("name").asText("").isBlank(),"服务名称不能为空");
   }
 
+  @PostMapping(value="/technologies/preview", consumes="multipart/form-data")
+  public JsonNode parse(@PathVariable long p, @PathVariable String env, @RequestParam MultipartFile file) {
+    allow(manager(p,env));
+    return TechnologyCatalog.parse(TechnologyCatalog.bytes(file));
+  }
+
   @GetMapping
   public Map<String,Object> read(@PathVariable long p,@PathVariable String env,
       @RequestParam(defaultValue="false") boolean draft,@RequestParam(required=false) Integer version)
@@ -143,6 +153,7 @@ public class ResourceApi {
     if (draft || version!=null) allow(edit);
     var response = new LinkedHashMap<String,Object>();
     response.put("editable",edit);
+    response.put("technologyCategories",TechnologyCatalog.CATEGORIES);
     response.put("revision",0);
     String sql = "SELECT revision,published,payload,created_at FROM project_resource_version WHERE project_id=? AND env_code=?";
     var rows = version!=null
@@ -161,7 +172,45 @@ public class ResourceApi {
     return response;
   }
 
-  public record Save(Integer revision, boolean publish, JsonNode data) {}
+  // Only older clients explicitly requesting a private draft use publish=false.
+  public record Save(Integer revision, Boolean publish, JsonNode data) {}
+
+  Map<String,Object> technologies(long p,String env) {
+    var resource=resource(p,env,false);
+    var data=(JsonNode)resource.get("data");
+    return Map.of("environment",env,"revision",resource.get("revision"),"categories",TechnologyCatalog.CATEGORIES,
+        "technologies",data!=null && data.has("technologies") ? data.path("technologies") : JSON.createArrayNode());
+  }
+
+  private Map<String,Object> resource(long p,String env,boolean draft) {
+    try { return read(p,env,draft,null); }
+    catch (JsonProcessingException e) { throw new IllegalStateException(e); }
+  }
+
+  Map<String,Object> importTechnology(long p,String env,int revision,byte[] bytes,boolean preview) {
+    if(!Objects.equals(revision,resource(p,env,false).get("revision"))) throw conflict();
+    var snapshot=resource(p,env,true);
+    if(!Objects.equals(revision,snapshot.get("revision")))
+      throw DeveloperApi.stale("存在历史未公开版本，请管理人员先在资源页核对并保存");
+    var data=(ObjectNode)snapshot.get("data");
+    if(data==null) {
+      data=JSON.createObjectNode();
+      data.putArray("cards");
+      data.putArray("services");
+    }
+    var before=data.path("technologies");
+    var incoming=TechnologyCatalog.parse(bytes);
+    var after=TechnologyCatalog.merged(before,incoming);
+    data.set("technologies",after);
+    validate(data);
+    int added=after.size()-before.size();
+    if(preview) return Map.of("result","PREVIEW","revision",revision,"added",added,
+        "matched",incoming.size()-added,"technologies",incoming);
+    try { save(p,env,new Save(revision,true,data)); }
+    catch (JsonProcessingException e) { throw new IllegalStateException(e); }
+    return Map.of("result","TECHNOLOGY_PUBLISHED","environment",env,"revision",revision+1,
+        "added",added,"matched",incoming.size()-added,"total",after.size());
+  }
 
   @PostMapping("/preview")
   public JsonNode preview(@PathVariable long p,@PathVariable String env,@RequestBody Save form) {
@@ -180,13 +229,14 @@ public class ResourceApi {
     int rev = d.db.queryForObject(
       "SELECT COALESCE(MAX(revision),0) FROM project_resource_version WHERE project_id=? AND env_code=?",Integer.class,p,env);
     if (!Objects.equals(form.revision(),rev)) throw conflict();
+    boolean publish=!Boolean.FALSE.equals(form.publish());
     try {
       d.db.update("INSERT INTO project_resource_version(project_id,env_code,revision,published,payload,author_id) VALUES(?,?,?,?,?,?)",
-          p,env,rev+1,form.publish(),JSON.writeValueAsString(form.data()),d.uid());
+          p,env,rev+1,publish,JSON.writeValueAsString(form.data()),d.uid());
     } catch (org.springframework.dao.DuplicateKeyException e) {
       throw conflict();
     }
-    if(form.publish()) d.signal(p,"RESOURCE",p);
+    if(publish) d.signal(p,"RESOURCE",p);
     return read(p,env,true,null);
   }
 }

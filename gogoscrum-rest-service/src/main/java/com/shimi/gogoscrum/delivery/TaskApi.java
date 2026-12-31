@@ -160,6 +160,15 @@ public class TaskApi {
     return "GENERAL".equals(task.get("task_mode"));
   }
 
+  static boolean direct(Map<String, Object> task) {
+    return general(task) || Boolean.FALSE.equals(task.get("testing_enabled"))
+        || "0".equals(String.valueOf(task.get("testing_enabled")));
+  }
+
+  private void requireTesting(Ctx c) {
+    allow(a.testing(c.p()));
+  }
+
   private long taskSprint(long p, boolean general, Long sprintId) {
     if (!general || sprintId != null) {
       sprint(p, sprintId);
@@ -235,6 +244,9 @@ public class TaskApi {
   /** batch=true 时来自需求拆解，任务描述可以为空。返回新任务 ID。 */
   public long create(long p, TaskInput in, boolean batch) {
     var w = a.formal(p);
+    boolean testing = Boolean.TRUE.equals(d.db.queryForObject(
+        "SELECT testing_enabled FROM project WHERE id=? FOR UPDATE", Boolean.class, p));
+    require(testing || (in.testerId() == null && (in.cases() == null || in.cases().isEmpty())), "本项目未启用测试流程");
     String name = text(in.name(), 500, "任务名称", true);
     // 未传模式的旧客户端保留原有测试流程，避免把已有内部开发工作降级为事务。
     boolean general = "GENERAL".equals(in.taskMode());
@@ -288,7 +300,7 @@ VALUES(?,?,?,'TASK',?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?,?,?)
     var people = new ArrayList<Object>(collabs);
     people.add(in.ownerId());
     n.emit("N06", p, "ISSUE", id, "你被分配了任务：" + name, in.dueTime() == null ? null : "截止 " + in.dueTime(), people);
-    if (!general && cases.isEmpty())
+    if (testing && !general && cases.isEmpty())
       n.emit("N07", p, "ISSUE", id, "请为任务补充测试用例：" + name, "没有用例时执行成员无法确认完成", List.of(u), false, null);
     if (r != null) f.refreshRequirement(num(r.get("id")));
     d.signal(p, "ISSUE", id);
@@ -299,7 +311,7 @@ VALUES(?,?,?,'TASK',?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?,?,?)
 
   static final String ROW =
       """
-t.id,CONCAT(p.code,'-',t.code) code,t.code seq,t.name,t.type,t.task_mode,t.priority,g.stage,t.sub_status,t.internal,t.requirement_id,
+t.id,CONCAT(p.code,'-',t.code) code,t.code seq,t.name,t.type,t.task_mode,p.testing_enabled,t.priority,g.stage,t.sub_status,t.internal,t.requirement_id,
 r.name requirement_name,CONCAT(p.code,'-',r.code) requirement_code,r.design_version requirement_design_version,
 IF(s.backlog,NULL,t.sprint_id) sprint_id,IF(s.backlog,NULL,s.name) sprint_name,s.start_date sprint_start,s.end_date sprint_end,
 t.owner_id,ou.nickname owner_name,t.team_id,tm.name team_name,t.tester_id,tu.nickname tester_name,
@@ -329,8 +341,14 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
     var m = Access.out(raw);
     String status = TaskFlow.status(raw);
     m.put("status", status);
-    m.put("status_name", general(raw) && "ARCHIVED".equals(status) ? "已完成" : TaskFlow.STATUS_NAMES.get(status));
-    if (general(raw)) {
+    m.put("status_name", direct(raw) && "ARCHIVED".equals(status) ? "已完成" : TaskFlow.STATUS_NAMES.get(status));
+    m.put("direct_finish", direct(raw));
+    if (direct(raw)) {
+      m.put("case_count", 0);
+      m.put("tester_id", null);
+      m.put("tester_name", null);
+      m.put("test_round", 0);
+      m.put("last_conclusion", null);
       m.put("first_completed_at", m.get("archived_at"));
     }
     LocalDateTime now = LocalDateTime.now();
@@ -353,7 +371,7 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
         if (w >= limit) stale = w;
       }
     }
-    LocalDateTime first = time(raw.get(general(raw) ? "archived_at" : "first_completed_at"));
+    LocalDateTime first = time(raw.get(direct(raw) ? "archived_at" : "first_completed_at"));
     LocalDateTime baseline = time(raw.get("baseline_due"));
     m.put("overdue_days", (int) overdue);
     m.put("due_in_days", (int) dueIn);
@@ -436,7 +454,7 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
                     + " WHERE b.issue_id=? AND b.closed_at IS NULL ORDER BY b.id",
                 id)));
     m.put("outputs", outputs.rows(c.p(), id));
-    m.put("current_round", currentRound(id, num(t.get("test_round"))));
+    m.put("current_round", direct(t) ? null : currentRound(id, num(t.get("test_round"))));
     m.put("actions", actions(c));
     return m;
   }
@@ -489,10 +507,11 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
     var w = c.w();
     String s = c.status();
     var m = new LinkedHashMap<String, String>();
+    if (w.admin()) m.put("delete", "");
     if (!w.formal()) return m;
     boolean exec = a.executes(w, t), edit = a.editsTask(w, t) || Access.is(t.get("created_by_user_id"), w.user());
     boolean blocked = d.any("SELECT 1 FROM issue_blocker WHERE issue_id=? AND closed_at IS NULL", c.id());
-    boolean general = general(t);
+    boolean general = direct(t);
     int cases = general ? 0 : f.caseCount(c.id());
     if (edit && OPEN.contains(s)) m.put("edit", "");
     if (!general && edit && OPEN.contains(s)) m.put("editCases", "");
@@ -534,6 +553,7 @@ LEFT JOIN user cu ON cu.id=t.created_by_user_id LEFT JOIN user au ON au.id=t.arc
     require(OPEN.contains(s), "已归档或已取消的任务不能修改");
     String name = text(in.name(), 500, "任务名称", true);
     boolean general = general(t);
+    require(!direct(t) || in.testerId() == null, "当前任务不能指定测试人");
     require(in.taskMode() == null || in.taskMode().equals(t.get("task_mode")), "创建后不能更改任务类型");
     if (general) validateGeneral(p, in.ownerId(), in.requirementId(), in.testerId(), in.criteria());
     else {
@@ -780,6 +800,7 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
   @PostMapping("/tasks/{id}/remind-cases")
   public Map<String, Object> remindCases(@PathVariable long id) {
     var c = ctx(id, false);
+    requireTesting(c);
     allow(a.executes(c.w(), c.t()));
     require(!general(c.t()), "事务任务无需测试用例");
     require(f.caseCount(id) == 0, "任务已有测试用例");
@@ -803,7 +824,8 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
 
   @GetMapping("/tasks/{id}/cases")
   public List<Map<String, Object>> cases(@PathVariable long id) {
-    ctx(id, false);
+    var c = ctx(id, false);
+    requireTesting(c);
     return cases0(id);
   }
 
@@ -836,6 +858,7 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
   @GetMapping("/projects/{p}/case-targets")
   public List<Map<String,Object>> caseTargets(@PathVariable long p) {
     var w=a.read(p);
+    allow(a.testing(p));
     if (!w.formal()) return List.of();
     var targets=new ArrayList<Map<String,Object>>();
     for (var row:d.db.queryForList("""
@@ -862,6 +885,7 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
   @PostMapping("/tasks/{id}/cases")
   public List<Map<String, Object>> addCase(@PathVariable long id, @RequestBody CaseInput in) {
     var c = ctx(id, true);
+    requireTesting(c);
     allow(c.w().formal());
     String s = c.status();
     require(OPEN.contains(s), "已归档或已取消的任务不能添加用例");
@@ -905,6 +929,7 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
   @PutMapping("/tasks/{id}/cases/{cid}")
   public List<Map<String, Object>> updateCase(@PathVariable long id, @PathVariable long cid, @RequestBody CaseInput in) {
     var c = ctx(id, true);
+    requireTesting(c);
     allow(editsCases(c));
     require(OPEN.contains(c.status()), "已归档或已取消的任务不能修改用例");
     var cur = d.one("SELECT revision FROM issue_case WHERE id=? AND issue_id=? AND deleted=0 FOR UPDATE", cid, id);
@@ -920,6 +945,7 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
   @DeleteMapping("/tasks/{id}/cases/{cid}")
   public List<Map<String, Object>> deleteCase(@PathVariable long id, @PathVariable long cid) {
     var c = ctx(id, true);
+    requireTesting(c);
     allow(editsCases(c));
     require(OPEN.contains(c.status()), "已归档或已取消的任务不能删除用例");
     require(d.db.update("UPDATE issue_case SET deleted=1,updated_by=?,updated_at=NOW(),revision=revision+1 WHERE id=? AND issue_id=? AND deleted=0", d.uid(), cid, id) == 1, "用例不存在");
@@ -932,6 +958,7 @@ baseline_due=COALESCE(baseline_due,?),priority=?,description=?,criteria=?,revisi
   @PostMapping("/tasks/{id}/cases/copy")
   public List<Map<String, Object>> copyCases(@PathVariable long id, @RequestBody Copy in) {
     var c = ctx(id, true);
+    requireTesting(c);
     allow(editsCases(c));
     require(OPEN.contains(c.status()), "已归档或已取消的任务不能添加用例");
     require(in.fromTaskId() != null && d.any("SELECT 1 FROM issue WHERE id=? AND project_id=?", in.fromTaskId(), c.p()), "来源任务不属于本项目");
@@ -967,6 +994,7 @@ ORDER BY load_count,last_assigned IS NOT NULL,last_assigned,u.id
   @GetMapping("/tasks/{id}/tester-options")
   public Map<String, Object> testerOptions(@PathVariable long id) {
     var c = ctx(id, false);
+    requireTesting(c);
     require(!general(c.t()), "事务任务无需分配测试人员");
     var auto = testers(c.p(), id, c.t().get("owner_id"));
     var all = Access.out(
@@ -1006,18 +1034,20 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
   Map<String, Object> finishGeneral(long id, Rev in, String summary) {
     var c = write(id, in.revision());
     allow(a.executes(c.w(), c.t()));
-    require(general(c.t()) && c.t().get("requirement_id") == null, "开发任务请走提测流程");
-    require(Set.of("TODO", "DEV").contains(c.status()), "只有未开始或执行中的事务任务可以完成");
+    require(direct(c.t()), "本任务需走提测流程");
+    require(Set.of("TODO", "DEV").contains(c.status()), "只有未开始或执行中的任务可以完成");
     noBlocker(id);
     d.db.update("UPDATE issue SET archived_by=?,archived_at=NOW() WHERE id=?", d.uid(), id);
-    f.move(c.t(), "DONE", "ARCHIVED", summary == null ? "完成事务任务" : "完成事务任务：" + summary);
-    n.emit("N11", c.p(), "ISSUE", id, "事务任务已完成：" + c.t().get("name"), null, notifyAll(c));
+    String note = general(c.t()) ? "完成事务任务" : "完成任务";
+    f.move(c.t(), "DONE", "ARCHIVED", summary == null ? note : note + "：" + summary);
+    n.emit("N11", c.p(), "ISSUE", id, "任务已完成：" + c.t().get("name"), null, notifyAll(c));
     return detail(id);
   }
 
   @PostMapping("/tasks/{id}/complete")
   public Map<String, Object> complete(@PathVariable long id, @RequestBody Complete in) {
     var c = write(id, in.revision());
+    requireTesting(c);
     var t = c.t();
     allow(a.executes(c.w(), t));
     require(!general(t), "事务任务请直接完成，无需提测");
@@ -1065,6 +1095,7 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
   @PostMapping("/tasks/{id}/test/start")
   public Map<String, Object> startTest(@PathVariable long id, @RequestBody Rev in) {
     var c = write(id, in.revision());
+    requireTesting(c);
     allow(a.tests(c.w(), c.t()) && (Access.is(c.t().get("tester_id"), d.uid()) || c.w().pm()));
     require("WAIT_TEST".equals(c.status()), "任务不在待测试状态");
     d.db.update("UPDATE issue_test_round SET started_at=NOW() WHERE issue_id=? AND round_no=?", id, c.t().get("test_round"));
@@ -1119,6 +1150,7 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
   @PutMapping("/tasks/{id}/test/results")
   public Map<String, Object> saveTest(@PathVariable long id, @RequestBody Results in) {
     var c = write(id, in.revision());
+    requireTesting(c);
     var round = testing(c);
     saveResults(c, round, in.results());
     bump(c);
@@ -1128,6 +1160,7 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
   @PostMapping("/tasks/{id}/test/conclude")
   public Map<String, Object> conclude(@PathVariable long id, @RequestBody Results in) {
     var c = write(id, in.revision());
+    requireTesting(c);
     var t = c.t();
     var round = testing(c);
     saveResults(c, round, in.results());
@@ -1166,6 +1199,7 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
   @PostMapping("/tasks/{id}/tester")
   public Map<String, Object> changeTester(@PathVariable long id, @RequestBody Tester in) {
     var c = write(id, in.revision());
+    requireTesting(c);
     allow(a.assignsTester(c.w(), c.t()));
     require(Set.of("WAIT_TEST", "TESTING").contains(c.status()), "只有待测试或测试中的任务可以改派测试人");
     var collabs = d.db.queryForList("SELECT user_id FROM issue_collaborator WHERE issue_id=?", Long.class, id);
@@ -1192,6 +1226,7 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
   @PostMapping("/tasks/{id}/archive")
   public Map<String, Object> archive(@PathVariable long id, @RequestBody Note in) {
     var c = write(id, in.revision());
+    requireTesting(c);
     allow(a.archives(c.w()));
     require("WAIT_ARCHIVE".equals(c.status()), "任务不在待归档状态");
     String note = text(in.note(), 1000, "归档意见", false);
@@ -1204,6 +1239,7 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
   @PostMapping("/tasks/{id}/reject")
   public Map<String, Object> reject(@PathVariable long id, @RequestBody Reason in) {
     var c = write(id, in.revision());
+    requireTesting(c);
     allow(a.archives(c.w()));
     require("WAIT_ARCHIVE".equals(c.status()), "任务不在待归档状态");
     String reason = text(in.reason(), 1000, "驳回原因", true);
@@ -1264,7 +1300,8 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
 
   @GetMapping("/tasks/{id}/rounds")
   public List<Map<String, Object>> rounds(@PathVariable long id) {
-    ctx(id, false);
+    var c = ctx(id, false);
+    requireTesting(c);
     var list = new ArrayList<Map<String, Object>>();
     for (var x : d.db.queryForList(
         "SELECT x.*,su.nickname submitter_name,tu.nickname tester_name FROM issue_test_round x LEFT JOIN user su ON su.id=x.submitter_id"
@@ -1285,7 +1322,7 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
 
   @GetMapping("/tasks/{id}/timeline")
   public List<Map<String, Object>> timeline(@PathVariable long id) {
-    ctx(id, false);
+    var timelineCtx = ctx(id, false);
     var list = new ArrayList<Map<String, Object>>();
     for (var r : d.db.queryForList(
         "SELECT x.*,u.nickname,m.name milestone_name FROM issue_progress x LEFT JOIN user u ON u.id=x.author_id"
@@ -1315,6 +1352,8 @@ FROM project_member m JOIN user u ON u.id=m.user_id AND u.enabled=1 WHERE m.proj
       if (r.get("closed_at") != null)
         list.add(item("UNBLOCK", r.get("closed_at"), r.get("resolver"), r.get("resolved_by"), "content", r.get("resolution")));
     }
+    if (direct(timelineCtx.t())) list.removeIf(x -> "TEST".equals(x.get("kind"))
+        || "TEST".equals(x.get("from")) || "TEST".equals(x.get("to")) || "tester".equals(x.get("field")));
     list.sort(Comparator.comparing((Map<String, Object> m) -> time(m.get("at")), Comparator.nullsLast(Comparator.naturalOrder())).reversed());
     return list;
   }

@@ -125,7 +125,7 @@ try {
   const book = page.locator('.project-manual')
   await book.getByText('项目设置', { exact: true }).first().click()
   await book.getByText('成员与小组', { exact: true }).first().waitFor()
-  assert.deepEqual(await book.locator('ol li b').allTextContents(), ['项目信息', '成员与小组', '标签管理'])
+  assert.deepEqual(await book.locator('ol li b').allTextContents(), ['项目信息', '成员与小组', '项目流程与接口', '标签管理'])
   assert.deepEqual(errors, [])
   console.log('删除保护、跨期关联和迭代日期检查通过')
 } finally {

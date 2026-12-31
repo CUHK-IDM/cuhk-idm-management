@@ -9,6 +9,7 @@ import { githubAccountError } from './githubAccount'
 import { api, useMe, loadMe, loadPeople, useLive, ROLE } from './core'
 const route = useRoute()
 const p = route.params.projectId
+import EnrollMember from './EnrollMember.vue'
 const me = useMe()
 const bus = getCurrentInstance().proxy.$bus
 const data = ref({ actions: {}, teams: [], members: [] })
@@ -54,7 +55,7 @@ const split = (v) => (v ? String(v).split(',') : [])
 const teamName = (id) => data.value.teams.find((t) => String(t.id) === String(id))?.name || ''
 const ROLE_TIPS = {
   PM: '创建需求和任务、归档、关闭迭代、管理成员',
-  ASSISTANT: '维护会议、签约等事件和节点图文，可兼任开发或测试，不负责审批',
+  ASSISTANT: '维护会议、签约等事件和节点图文，不负责审批',
   PRODUCT: '创建需求、编写和评审设计、拆解任务',
   LEAD: '查看设计已归档的需求，管理所辖小组的任务',
   DEV: '执行任务：提交进展、确认完成',
@@ -66,6 +67,19 @@ async function refreshAll() {
 }
 
 // ---------- 权限开关与设置 ----------
+const switching = ref(false)
+async function workflow(feature,enabled) {
+  if (switching.value) return
+  if (feature === 'testing' && !enabled) {
+    const ok = await ElMessageBox.confirm('待测试、测试中和待归档的任务将回到执行中，由负责人确认完成。清除未完成任务的测试人，保留已有用例和历史记录。重新开启后需重新提测。','关闭测试流程',{confirmButtonText:'确认关闭',cancelButtonText:'取消',type:'warning'}).then(()=>true,()=>false)
+    if (!ok) return
+  }
+  switching.value=true
+  try {
+    await api.put('/projects/' + p + '/workflow/' + feature,{enabled, revision:act.value.revision})
+    ElMessage.success('项目设置已更新')
+  } finally { switching.value=false; await refreshAll() }
+}
 async function setDesignReview(enabled) {
   try {
     await api.put('/projects/' + p + '/design-review', { enabled, revision: act.value.revision })
@@ -78,8 +92,8 @@ async function toggle(enabled) {
   try {
     await ElMessageBox.confirm(
       enabled
-        ? '开启后，各项操作按成员角色限制，例如只有测试角色能执行测试、只有项目经理能归档。'
-        : '关闭后，所有正式成员（访客除外）都可以执行全部业务操作；成员与角色仍只能由项目经理管理。',
+        ? '开启后，各项操作按成员角色限制。'
+        : '关闭后，所有正式成员（访客除外）共享日常业务操作权限；成员与角色仍只能由项目经理管理。',
       enabled ? '开启按角色限制权限' : '关闭按角色限制权限'
     )
   } catch {
@@ -161,11 +175,17 @@ async function save() {
     refreshAll()
   }
 }
+function visibleRoles(input) {
+  const roles = split(input).filter(r => act.value.testing || r!=='TEST')
+  return roles.length ? roles : ['MEMBER']
+}
+const allowedRoles = computed(()=>Object.fromEntries(Object.entries(ROLE).filter(([k])=>act.value.testing || k!=='TEST')))
 const ROLE_TAG = { PM: 'danger', ASSISTANT: 'success', PRODUCT: 'warning', LEAD: 'success', DEV: 'primary', TEST: '', GUEST: 'info' }
 </script>
 <template>
   <Page title="成员与小组" :caption="data.members.length + ' 位项目成员。角色决定能做什么，小组用于看板分组和组长管辖范围。'">
     <template #actions>
+      <EnrollMember v-if="act.canConfigure" @added="refreshAll" />
       <el-button icon="User" @click="bus.$emit('openInvitationDialog')">{{ act.canConfigure ? '邀请或移除成员' : '成员信息与退出' }}</el-button>
       <el-button v-if="act.canEditTeams" type="primary" icon="Plus" @click="editTeam()">添加小组</el-button>
     </template>
@@ -175,7 +195,7 @@ const ROLE_TAG = { PM: 'danger', ASSISTANT: 'success', PRODUCT: 'warning', LEAD:
         <b>按角色限制权限</b>
         <el-switch :model-value="act.tiered" :disabled="!act.canConfigure" style="margin-left: 10px" @change="toggle" />
         <p class="delivery-muted">
-          {{ act.tiered ? '已开启：各项操作按角色限制，例如测试只能由测试角色执行，归档只能由项目经理操作。' : '已关闭：所有正式成员（访客除外）都可以执行全部业务操作。成员与角色仍只能由项目经理管理。' }}
+          {{ act.tiered ? '已开启：各项操作按角色限制。' : '已关闭：所有正式成员（访客除外）共享日常业务操作权限。成员与角色仍只能由项目经理管理。' }}
         </p>
       </div>
       <div v-if="me.can?.manageSettings" class="mode-right">
@@ -194,6 +214,18 @@ const ROLE_TAG = { PM: 'danger', ASSISTANT: 'success', PRODUCT: 'warning', LEAD:
       </div>
     </div>
 
+    <div v-if="act.canConfigure" class="delivery-card mode">
+      <div><b>测试流程</b>
+        <el-switch :model-value="act.testing" aria-label="测试流程" :disabled="switching" style="margin-left:10px" @change="v=>workflow('testing',v)" />
+        <p class="delivery-muted">{{ act.testing ? '开发任务提测后由测试人执行用例，测试通过后归档。' : '负责人自行核验成果后直接完成任务。开启后恢复用例和历史记录。' }}</p>
+      </div>
+    </div>
+    <div v-if="act.canConfigure" class="delivery-card mode">
+      <div><b>向正式成员开放开发者接口</b>
+        <el-switch :model-value="act.memberApi" aria-label="向正式成员开放开发者接口" :disabled="switching" style="margin-left:10px" @change="v=>workflow('member-api',v)" />
+        <p class="delivery-muted">{{ act.memberApi ? '成员可按项目职责生成令牌、查看接口提示词并自动录入。关闭后原令牌立即失去本项目访问权。' : '仅管理员和项目经理可用。其他成员在网页上手动更新，仍可使用本地启动和上线提示词。' }}</p>
+      </div>
+    </div>
     <div class="groups">
       <div v-for="t in data.teams" :key="t.id" class="delivery-card team">
         <b>{{ t.name }}</b>
@@ -241,7 +273,7 @@ const ROLE_TAG = { PM: 'danger', ASSISTANT: 'success', PRODUCT: 'warning', LEAD:
       </el-table-column>
       <el-table-column label="角色" min-width="200">
         <template #default="{ row }">
-          <el-tag v-for="r in split(row.roles)" :key="r" size="small" :type="ROLE_TAG[r]" style="margin: 2px 4px 2px 0">{{ ROLE[r] }}</el-tag>
+          <el-tag v-for="r in visibleRoles(row.roles)" :key="r" size="small" :type="ROLE_TAG[r]" style="margin: 2px 4px 2px 0">{{ ROLE[r] || '成员' }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="管辖小组" min-width="120">
@@ -262,7 +294,7 @@ const ROLE_TAG = { PM: 'danger', ASSISTANT: 'success', PRODUCT: 'warning', LEAD:
       <el-form label-position="top" @submit.prevent>
         <el-form-item v-if="act.canConfigure" label="角色（可多选）" required>
           <el-checkbox-group v-model="form.roles" class="roles" @change="onRoles">
-            <el-checkbox v-for="(n, k) in ROLE" :key="k" :value="k" :disabled="cur.role === 'OWNER' && ['PM','ASSISTANT'].includes(k)">
+            <el-checkbox v-for="(n, k) in allowedRoles" :key="k" :value="k" :disabled="cur.role === 'OWNER' && ['PM','ASSISTANT'].includes(k)">
               <b>{{ n }}</b><span class="delivery-muted"> {{ ROLE_TIPS[k] }}</span>
             </el-checkbox>
           </el-checkbox-group>

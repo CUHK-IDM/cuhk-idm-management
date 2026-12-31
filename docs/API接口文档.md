@@ -1,5 +1,25 @@
 # API 接口文档
 
+## 项目技术选型和自动同步
+
+网页会话使用 `/api/projects/{p}/resources/{env}`，环境为 prod、test 或 dev。系统管理员或项目经理可用 `POST /technologies/preview` 上传 multipart 字段 file 解析选型表。预览不保存，返回标准化条目。资源 GET 额外返回 technologyCategories。管理员确认后，PUT 当前资源并提交 revision 和 data，选型列表位于 data.technologies。成功保存立即更新正式成员可见视图，版本冲突返回 409。旧客户端显式传 publish=false 仍可保留私有草稿。预算、试算输入、私有备注及隐藏字段不会随保存公开。
+
+个人令牌使用[开发者手册](developer-api/开发者手册.md)第 2.5 节的技术选型接口，读取和导入分别校验令牌范围与项目权限。上传预览和保存共用同一解析器。
+
+## 项目开关、成员与删除
+
+以下接口使用网页登录会话和站点 API 前缀。个人令牌不能调用管理操作。路径中的项目、账号、需求及任务 ID 按十进制字符串传递。
+
+| 入口 | 操作 |
+| --- | --- |
+| `PUT /projects/{p}/workflow/testing` 或 `/projects/{p}/workflow/member-api` | 系统管理员或项目经理提交 `{"enabled":true,"revision":0}`。revision 取项目 me 的 settings.permission_revision，发生冲突后重新读取。两项默认关闭。 |
+| `GET /projects/{p}/member-candidates` | 系统管理员或项目经理读取可加入的现有账号。 |
+| `POST /projects/{p}/enroll` | 提交已有 userId，或提交 username、password 和可选 nickname。注册及加入项目在同一事务内完成，默认授予开发角色，新账号首次登录必须修改密码。 |
+| `GET /projects/{p}/removal/{kind}/{id}` | 仅系统管理员。kind 为 requirements 或 tasks。返回 name、tasks、version，先展示永久删除范围。 |
+| `DELETE /projects/{p}/removal/{kind}/{id}?version=...` | 仅系统管理员。携带上一步的 version。范围或版本变化时需重新预览并确认。删除需求同时永久删除全部关联任务。 |
+
+关闭测试后，开发任务可直接完成，待测试、测试中和待归档任务回到执行中。保留既往用例和测试记录，禁用测试操作。个人开发者接口的权限、任务完成及拆解参数见[开发者手册](developer-api/开发者手册.md)。
+
 ## 个人令牌与开发者接口
 
 对外接口使用独立前缀 `/api/developer/v1`。调用前先到头像 → 个人设置 → 开发者令牌，创建当前项目的个人访问令牌。项目内帮助和可复制模板按权限展示。网页登录接口继续使用会话和 CSRF 校验。

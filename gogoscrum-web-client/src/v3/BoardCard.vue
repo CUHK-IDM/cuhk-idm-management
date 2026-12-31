@@ -27,9 +27,9 @@ const marks = computed(() => flags(t.value))
       <i v-for="n in t.node_total" :key="n" :class="{ filled:n<=t.node_done }" />
       <span>{{ t.node_done }}/{{ t.node_total }}</span>
     </div>
-    <div class="tags" v-if="marks.length || (!general && active && !t.case_count) || t.test_round > 1">
+    <div class="tags" v-if="marks.length || (!t.direct_finish && active && !t.case_count) || t.test_round > 1">
       <el-tag v-for="f in marks" :key="f.text" size="small" :type="f.type" effect="light">{{ f.text }}</el-tag>
-      <el-tag v-if="!general && active && !t.case_count" size="small" type="warning">无用例</el-tag>
+      <el-tag v-if="!t.direct_finish && active && !t.case_count" size="small" type="warning">无用例</el-tag>
       <span v-if="t.test_round > 1">第 {{ t.test_round }} 轮</span>
     </div>
     <div class="dates" :title="full(t.planned_start || t.created_time) + ' — ' + full(t.due_time)">

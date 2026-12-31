@@ -1,6 +1,7 @@
 {
   "projectId": "1585299530750930901",
   "code": "SHOP-T13",
+  "testingEnabled": true,
   "name": "兑换查询增加日期与身份校验",
   "revision": 2,
   "status": "DEV",

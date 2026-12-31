@@ -134,7 +134,7 @@ function commit() {
             :options="['与其他项目共享', '本项目独享', '按实际部署登记', '按选型方案预估']"
         /></label>
         <div v-if="input.visible">
-          <small>公示时可见的配置（自定义项默认隐藏）</small>
+          <small>保存后成员可见的配置（自定义项默认隐藏）</small>
           <div>
             <el-checkbox v-for="f in input.fields" :key="f.label" v-model="f.shared">{{ f.label }}</el-checkbox>
           </div>
