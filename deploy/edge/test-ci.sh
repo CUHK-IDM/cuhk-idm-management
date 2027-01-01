@@ -47,6 +47,7 @@ if [[ -d "$root/gogoscrum-web-client/src/v3" || -f "$root/tests/integration/perm
 fi
 if [[ -f "$root/tests/integration/workflow.mjs" ]]; then tests+=(integration/workflow); fi
 if [[ -f "$root/tests/integration/technology.mjs" ]]; then tests+=(integration/technology); fi
+if [[ -f "$root/tests/integration/events.mjs" ]]; then tests+=(integration/events); fi
 for test in "${tests[@]}"; do
   node "$root/tests/$test.mjs"
 done

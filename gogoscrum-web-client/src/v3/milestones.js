@@ -1,5 +1,6 @@
 export const kinds = {
   MEETING: '会议',
+  TRAINING: '培训',
   SIGNING: '签约',
   REVIEW: '评审',
   MILESTONE: '里程碑',
@@ -8,7 +9,12 @@ export const kinds = {
 }
 
 export const managesEvents = (me) => me.can.curateMilestones || me.menus.includes('overview')
-export function timeline({ nodes, stories, today, attachments = [] }) {
+export function timeline({ nodes, stories, today, attachments = [], originals = [] }) {
+  const archives = new Map()
+  for (const f of originals) {
+    if (!archives.has(f.event_id)) archives.set(f.event_id, { id:f.folder_id, name:f.folder_name, files:[] })
+    if (f.id) archives.get(f.event_id).files.push(f)
+  }
   const files = new Map()
   for (const f of attachments) {
     const key = f.sprint_id ? 's' + f.sprint_id : 'e' + f.event_id
@@ -47,6 +53,7 @@ export function timeline({ nodes, stories, today, attachments = [] }) {
         date,
         percent,
         related: names.get(n.sprint_id),
+        archive: sprint ? null : archives.get(n.id),
         files: files.get(key) || [],
         photos: story.photo_ids?.split(',') || []
       }

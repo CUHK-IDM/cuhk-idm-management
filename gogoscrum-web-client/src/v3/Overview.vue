@@ -1,4 +1,6 @@
 <script setup>
+import EventBrief from './EventBrief.vue'
+import MeetingDocuments from './MeetingDocuments.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -141,15 +143,22 @@ useLive(load)
       </div>
       <Gantt :tasks="tasks" :events="events" :data="data" :root="root"
         @open="openTask" @open-event="viewing=$event.id" />
-      <el-dialog v-if="preview" :model-value="true" title="项目事件" width="min(600px,94vw)" append-to-body @close="viewing=null">
+      <el-dialog v-if="preview" :model-value="true" :title="(kinds[preview.kind] || '项目事件')+'详情'" width="min(680px,94vw)" align-center append-to-body @close="viewing=null">
         <article class="event-detail">
-          <small>{{ kinds[preview.kind] }} · {{ preview.state }} · 计划 {{ preview.plan_day }}<template v-if="preview.actual_day"> · 实际 {{ preview.actual_day }}</template></small>
           <h2>{{ preview.name }}</h2>
+          <div class="event-info">
+            <el-icon><Calendar/></el-icon>
+            <time>{{ preview.actual_day || preview.plan_day }}</time>
+            <span v-if="preview.actual_day && preview.actual_day !== preview.plan_day">原计划 {{ preview.plan_day }}</span>
+            <el-tag :type="preview.actual_day ? 'success' : 'info'" size="small">{{ preview.state }}</el-tag>
+          </div>
           <small v-if="preview.related">{{ preview.related }}</small>
           <el-tag v-if="preview.hidden" type="info" size="small">已从大事记撤下</el-tag>
-          <p v-if="preview.summary">{{ preview.summary }}</p>
-          <p v-if="preview.notes && preview.summary!==preview.notes">{{ preview.notes }}</p>
+          <p v-if="preview.summary"><EventBrief :text="preview.summary"/></p>
+          <p v-if="preview.notes && preview.summary!==preview.notes"><EventBrief :text="preview.notes"/></p>
           <el-image v-for="(id,j) in preview.photos" :key="id" fit="cover" :src="'/api'+root+'/photos/'+id" :alt="preview.name+' · '+(j+1)" :preview-src-list="preview.photos.map(f=>'/api'+root+'/photos/'+f)" :initial-index="j" preview-teleported />
+          <MeetingDocuments v-if="!preview.hidden && ['MEETING','TRAINING','REVIEW'].includes(preview.kind)"
+            :key="preview.id" :node="preview" :allow-add="me.can.formal" @saved="load" />
           <MilestoneFiles :root="root" :files="preview.files"/>
           <a v-if="preview.demo_url" :href="preview.demo_url" target="_blank" rel="noopener noreferrer">查看演示 ↗</a>
         </article>
@@ -182,9 +191,19 @@ useLive(load)
 .legend i {width:8px;height:8px;border-radius:3px}
 .legend b {color:var(--el-text-color-primary);font-variant-numeric:tabular-nums}
 .overdue {flex-shrink:0;font-size:13px;color:var(--el-color-danger);background:var(--el-color-danger-light-9);padding:7px 12px;border-radius:8px}
-.event-detail {overflow-wrap:anywhere}
-.event-detail p {white-space:pre-wrap;line-height:1.7}
-.event-detail h2 {margin:12px 0 6px}
+.event-detail {overflow-wrap:anywhere;max-height:calc(100dvh - 184px);overflow-y:auto;padding:0 8px;color:var(--el-text-color-regular)}
+.event-info {display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13px;color:var(--el-text-color-regular);border-bottom:1px solid var(--el-border-color-lighter);padding-bottom:14px;margin-bottom:14px}
+.event-info .el-tag{margin-left:5px}
+.event-detail p {white-space:pre-wrap;line-height:1.8;margin:10px 0;font-size:15px}
+.event-detail h2 {font-size:21px;line-height:1.45;margin:0 0 9px;color:var(--el-text-color-primary)}
+.event-detail :deep(.event-line:has(.event-label)){display:grid;grid-template-columns:6em minmax(0,1fr);align-items:start}
+.event-detail :deep(.event-line:has(.event-label) ~ .event-line:not(:has(.event-label))){padding-left:6em}
+@media(max-width:570px){
+  .event-detail{padding:0 2px}
+  .event-detail :deep(.event-line:has(.event-label)){display:block}
+  .event-detail :deep(.event-label){display:block}
+  .event-detail :deep(.event-line:has(.event-label) ~ .event-line:not(:has(.event-label))){padding-left:0}
+}
 .event-detail small {color:var(--el-text-color-secondary)}
 .event-detail .el-image {width:112px;height:80px;border-radius:8px;margin:12px 8px 6px 0}
 @media(max-width:900px){.metrics{gap:15px;flex-wrap:wrap;padding:14px}.split{order:3;flex-basis:100%}.overdue{margin-left:auto}.legend{gap:7px 14px}}

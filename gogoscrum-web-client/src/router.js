@@ -13,6 +13,11 @@ const routes = [
     redirect: { name: 'MyProjects' },
     children: [
       {
+        path: '/meeting-import',
+        name: 'MeetingImport',
+        component: () => import('@/v3/MeetingImport.vue')
+      },
+      {
         path: '/projects',
         name: 'MyProjects',
         component: () => import('@/views/ProjectList.vue')

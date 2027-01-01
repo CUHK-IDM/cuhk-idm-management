@@ -1,4 +1,5 @@
 <script setup>
+import EventBrief from './EventBrief.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import dayjs from 'dayjs'
 import { codeLabel, plain, STATUS } from './core'
@@ -122,7 +123,15 @@ const months = computed(() => {
   return out
 })
 const fmt = d => dayjs(d).format('M/D')
-const eventWidth = computed(() => Math.min(extent.value,width.value,clamp(scale.value*4.5,182,244)))
+const meeting = event => ['MEETING','TRAINING','REVIEW'].includes(event.kind)
+const eventWidth = computed(() => Math.min(extent.value,width.value,clamp(scale.value*4.5,206,254)))
+// Prefer a clause boundary to splitting a meeting topic mid-word.
+function topicParts(name) {
+  const parts = name.split(/(?<=[，；：])/u)
+  const lineLength = Math.floor((eventWidth.value - 24) / 14)
+  return parts.length === 2 && parts.every(p => p.length <= lineLength) ? parts : [name]
+}
+const eventStep = computed(() => eventWidth.value < 188 ? 102 : 86)
 const layout = computed(() => arrangeEvents(props.events.map(e=>({e,x:midpoint(e.date)})),extent.value,eventWidth.value))
 const visibleLanes = computed(() => layout.value.cards.reduce((n,c) =>
   c.left+eventWidth.value > left.value && c.left < left.value+width.value ? Math.max(n,c.lane+1) : n, 0))
@@ -227,7 +236,7 @@ function locate(row) {scrollTo(row.x + Math.min(row.w/2,width.value*0.28)-width.
             <span v-if="visibleToday" class="today">今天</span>
           </div>
         </div>
-        <div v-if="events.length" class="r events" :style="{height:Math.max(90,visibleLanes*78+14)+'px'}">
+        <div v-if="events.length" class="r events" :style="{height:Math.max(90,visibleLanes*eventStep+14)+'px'}">
           <div class="side event-title">
             <b><el-icon><Flag/></el-icon>项目事件 <em>{{ events.length }}</em></b>
             <div><button title="首个事件" @click="eventIndex=0;goEvent(0)">最早</button>
@@ -239,13 +248,19 @@ function locate(row) {scrollTo(row.x + Math.min(row.w/2,width.value*0.28)-width.
           <div class="axis">
             <button v-if="!visibleLanes" class="no-event" :style="{left:left+width/2+'px'}" @click="nearest">前往最近事件 →</button>
             <button v-for="{e,x,lane,left:pos} in layout.cards" :key="e.id" class="event-row"
-              :class="{closed:e.actual_day}" :title="e.name+' · '+(e.summary || e.notes || e.state)"
-              :style="{left:pos+'px',width:eventWidth+'px',top:10+lane*78+'px','--point':clamp(x-pos,4,eventWidth-4)+'px'}"
+              :class="{closed:e.actual_day,meeting:meeting(e),narrow:eventWidth<188}" :title="e.name"
+              aria-haspopup="dialog"
+              :style="{left:pos+'px',width:eventWidth+'px',top:10+lane*eventStep+'px',height:eventStep-10+'px','--point':clamp(x-pos,4,eventWidth-4)+'px'}"
               @click="emit('open-event',e)">
-              <img v-if="e.photos.length" :src="'/api'+root+'/photos/'+e.photos[0]" alt="" draggable="false" loading="lazy"/>
-              <span class="event-meta"><b>{{ fmt(e.date) }}</b>{{ kinds[e.kind] || '事件' }} · {{ e.state }}<el-icon v-if="e.files.length"><Paperclip/></el-icon></span>
-              <strong>{{ e.name }}</strong>
-              <small v-if="e.summary || e.notes">{{ e.summary || e.notes }}</small>
+              <img v-if="e.photos.length && !meeting(e)" :src="'/api'+root+'/photos/'+e.photos[0]" alt="" draggable="false" loading="lazy"/>
+              <span class="event-meta">
+                <b>{{ fmt(e.date) }}</b>{{ kinds[e.kind] || '事件' }} · {{ e.state }}
+                <el-icon v-if="e.files.length || (meeting(e) && e.photos.length)"><Paperclip/></el-icon>
+                <el-icon class="detail-arrow"><ArrowRight/></el-icon>
+              </span>
+              <strong v-if="meeting(e)"><span v-for="(part,i) in topicParts(e.name)" :key="i">{{ part }}</span></strong>
+              <strong v-else>{{ e.name }}</strong>
+              <small v-if="!meeting(e) && (e.summary || e.notes)"><EventBrief :text="(e.summary || e.notes).split('\n')[0]" /></small>
             </button>
           </div>
         </div>
@@ -333,16 +348,24 @@ button:focus-visible,.event-row:focus{outline:2px solid var(--teal);outline-offs
 .event-title b{gap:7px}
 .event-title em{font-size:12px;font-style:normal;color:var(--muted)}
 .event-title button{height:24px;font-size:12px;padding:0 6px;border:1px solid var(--line);background:var(--bg)}
-.event-row{position:absolute;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:4px;height:69px;border:1px solid color-mix(in srgb,var(--event) 23%,var(--line));border-radius:9px;padding:6px 10px;text-align:left;--event:#6655bf;background:color-mix(in srgb,var(--event) 5%,var(--bg));z-index:2}
+.event-row{position:absolute;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:5px;border:1px solid color-mix(in srgb,var(--event) 23%,var(--line));border-radius:9px;padding:6px 10px;text-align:left;--event:#6655bf;background:color-mix(in srgb,var(--event) 5%,var(--bg));z-index:2}
 .event-row.closed{--event:var(--teal)}
 .event-row:hover{border-color:var(--event);box-shadow:0 3px 6px #16303e15}
 .event-row::before{content:'';position:absolute;left:var(--point);top:0;transform:translate(-50%,-60%) rotate(45deg);width:8px;height:8px;border-radius:2px;background:var(--event)}
 .event-row img{position:absolute;right:6px;top:7px;width:40px;height:53px;object-fit:cover;border-radius:5px}
 .event-row:has(img){padding-right:53px}
-.event-meta{font-size:11px;color:color-mix(in srgb,var(--event) 85%,var(--ink));gap:5px;white-space:nowrap}
-.event-row strong,.event-row small,.task-name b,.task-name span,.summary span,.summary .node-label{display:block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.event-row strong{font-size:13px;font-weight:600}
-.event-row strong:last-child{display:-webkit-box;white-space:normal;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:17px;overflow-wrap:anywhere}
+.event-meta{width:100%;font-size:12px;color:color-mix(in srgb,var(--event) 85%,var(--ink));gap:5px;white-space:nowrap}
+.event-row .detail-arrow{margin-left:auto}
+.event-row.meeting{background:var(--bg);border-left:3px solid var(--event);box-shadow:0 2px 5px #18304508}
+.event-row.meeting:hover{background:color-mix(in srgb,var(--event) 6%,var(--bg));border-color:var(--event)}
+.event-row.meeting > strong:last-child{font-size:14px;line-height:19px;text-wrap:balance}
+.event-row.meeting > strong > span:not(:only-child){display:inline-block}
+.event-row.narrow > strong:last-child{-webkit-line-clamp:3;font-size:13px}
+.event-row.narrow .event-meta{font-size:11px;gap:3px}
+.event-row small :deep(.event-line){display:inline;white-space:nowrap}
+.event-row > strong,.event-row small,.task-name b,.task-name span,.summary span,.summary .node-label{display:block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.event-row > strong{font-size:13px;font-weight:600}
+.event-row > strong:last-child{display:-webkit-box;white-space:normal;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:17px;overflow-wrap:anywhere}
 .event-row small{color:var(--muted);font-size:11px}
 .item{justify-content:space-between;gap:7px}
 .task-name{flex:1;min-width:0;text-align:left}
