@@ -1,4 +1,6 @@
 <script setup>
+import EventBrief from './EventBrief.vue'
+import MeetingDocuments from './MeetingDocuments.vue'
 import { ref, computed, nextTick, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
@@ -36,6 +38,7 @@ const active = ref(null),
   story = ref(null)
 const icons = {
   MEETING: 'ChatDotRound',
+  TRAINING: 'Reading',
   SIGNING: 'EditPen',
   REVIEW: 'View',
   MILESTONE: 'Flag',
@@ -295,15 +298,18 @@ function manage(action) {
               <button v-if="n.sprint" @click="tasks(n)">· {{ n.finished }}/{{ n.total }} 已归档 ↗</button>
             </div>
             <div v-if="n.sprint" class="period">计划 {{ format(n.start_day) }} — {{ format(n.plan_day) }}</div>
-            <details v-if="(n.summary || n.goal)?.length > 64" class="summary">
+            <p v-if="!n.sprint && n.summary" class="summary"><EventBrief :text="n.summary" /></p>
+            <details v-else-if="(n.summary || n.goal)?.length > 64" class="summary">
               <summary>{{ (n.summary || n.goal).slice(0, 56) }}…</summary>
               {{ (n.summary || n.goal).slice(56) }}
             </details>
             <p v-else-if="n.summary || n.goal" class="summary">{{ n.summary || n.goal }}</p>
-            <details v-if="n.notes" class="summary">
-              <summary>事件说明</summary>
-              {{ n.notes }}
+            <p v-if="n.notes && !n.summary" class="summary"><EventBrief :text="n.notes.split('\n')[0]" /></p>
+            <details v-if="n.notes && (n.summary || n.notes.includes('\n'))" class="summary">
+              <summary>{{ n.notes.includes('下一步安排') ? (n.notes.includes('暴露的问题') ? '查看问题与安排' : '查看下一步安排') : '事件说明' }}</summary>
+              <EventBrief :text="n.summary ? n.notes : n.notes.slice(n.notes.indexOf('\n') + 1)" />
             </details>
+            <MeetingDocuments v-if="n.archive" :node="n" compact />
             <MilestoneFiles :files="n.files" :root="root" />
             <div v-if="n.photos.length" class="gallery">
               <el-image
@@ -526,6 +532,7 @@ h3 {
   color: #b65d14;
 }
 .text .summary {
+  text-align: left;
   margin: 6px 0 0;
   color: #4b5d6f;
   font-size: 13px;

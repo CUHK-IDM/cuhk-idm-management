@@ -43,6 +43,7 @@ export function projectPeriod({project = {}, tasks = [], events = [], sprints = 
 export function arrangeEvents(items, width, cardWidth) {
   const lanes = []
   const sorted = [...items].sort((a,b) => a.x-b.x)
+  let groupEnd = 0
   const cards = sorted.map((item,index) => {
     const last = Math.max(0,width-cardWidth)
     // 紧邻事件可在锚点两侧排布，尽量复用一行，卡片始终覆盖自己的日期。
@@ -50,7 +51,12 @@ export function arrangeEvents(items, width, cardWidth) {
     const hi = clamp(item.x-8,0,last)
     let lane = lanes.findIndex(end => end+7 <= hi)
     if (lane < 0) lane = lanes.length
-    const ideal = sorted[index+1]?.x-item.x < cardWidth ? lo : item.x-cardWidth/2
+    // 同日节点共享期望位置，只有相邻日期的节点需要向侧面避让。
+    if (index === groupEnd) {
+      while (groupEnd < sorted.length && sorted[groupEnd].x === item.x) groupEnd++
+    }
+    const next = sorted[groupEnd]
+    const ideal = next && next.x-item.x < cardWidth ? lo : item.x-cardWidth/2
     const left = clamp(ideal,Math.max(lo,(lanes[lane] ?? -7)+7),hi)
     lanes[lane] = left+cardWidth
     return { ...item, left, lane }

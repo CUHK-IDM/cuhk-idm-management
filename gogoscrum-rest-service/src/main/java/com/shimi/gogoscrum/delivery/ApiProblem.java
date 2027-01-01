@@ -26,7 +26,7 @@ class ApiProblem extends RuntimeException {
   }
 }
 
-@RestControllerAdvice(assignableTypes = {DeveloperApi.class, BailianStartup.class})
+@RestControllerAdvice(assignableTypes = {DeveloperApi.class, BailianStartup.class, MeetingImportApi.class})
 @Order(-100)
 class DeveloperErrors {
   @ExceptionHandler(ApiProblem.class)
@@ -54,5 +54,14 @@ class DeveloperErrors {
   })
   ResponseEntity<?> invalid(Exception e) {
     return api(new ApiProblem(422, "INVALID_REQUEST", "", "请检查请求体、参数及 Idempotency-Key"));
+  }
+}
+
+@RestControllerAdvice(assignableTypes={MilestoneApi.class,ProjectEventApi.class})
+@Order(-100)
+class ArchiveErrors {
+  @ExceptionHandler(ApiProblem.class)
+  ResponseEntity<?> archive(ApiProblem e) {
+    return ResponseEntity.status(e.status).body(e.body());
   }
 }

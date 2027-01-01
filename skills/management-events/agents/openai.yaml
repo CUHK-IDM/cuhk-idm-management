@@ -1,0 +1,4 @@
+interface:
+  display_name: "项目事件录入"
+  short_description: "按场次提炼纪要，同步项目事件和知识库原件，已有会议可补传附件"
+  default_prompt: "请使用 $management-events 将存放在【文件或目录】的会议纪要整理并同步到【项目名称或编号】项目。"

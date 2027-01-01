@@ -3,6 +3,8 @@ import { ref, onBeforeUnmount, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, useMe } from './core'
 import MilestoneFiles from './MilestoneFiles.vue'
+import MeetingPicker from './MeetingPicker.vue'
+import MeetingDocuments from './MeetingDocuments.vue'
 import { kinds } from './milestones'
 const props = defineProps({ node: Object, root: String, sprints: Array, manager: Boolean, today: String })
 const emit = defineEmits(['close', 'saved', 'manage'])
@@ -18,9 +20,12 @@ const name = ref(n.name || ''),
   actual = ref(n.actual_day || null),
   sprintId = ref(n.sprint_id || null)
 const hidden = ref(Boolean(n.hidden))
+const originals=ref([]), invalid=ref(false)
+const meeting=computed(()=>!n.sprint && ['MEETING','TRAINING','REVIEW'].includes(kind.value))
 const part = (obj) => new Blob([JSON.stringify(obj)], { type: 'application/json' })
 async function manage(action) {
   const dirty =
+    originals.value.length > 0 ||
     files.value.some((f) => f.file) ||
     files.value.length !== (n.files?.length || 0) ||
     summary.value !== (n.summary || '') ||
@@ -78,7 +83,14 @@ async function save() {
       return ElMessage.warning('请输入完整的 HTTP 或 HTTPS 演示地址')
     }
   }
+  if(invalid.value) return ElMessage.warning('请先核对会议原件')
+  if(originals.value.length && (!meeting.value || hidden.value))
+    return ElMessage.warning('请选择可展示的会议、培训或评审，或先移除待上传的原件')
+  const uploads = [...originals.value, ...files.value.map(f=>f.file), ...pictures.value.map(f=>f.file)]
+  if (uploads.reduce((size,file)=>size+(file?.size || 0),0) > 49*1024*1024)
+    return ElMessage.warning('本次新增图片和文件合计超过 49 MB，请分次上传')
   const body = new FormData()
+  for (const file of originals.value) body.append('originals',file)
   if (!n.sprint) {
     if (!name.value.trim() || !end.value) return ElMessage.warning('请填写事件名称和计划日期')
     const event = {
@@ -94,7 +106,10 @@ async function save() {
       const path = props.root.replace(/\/milestones$/, '/events')
       busy.value = true
       try {
-        const result = n.id ? await api.put(path + '/' + n.id, event) : await api.post(path, event)
+        body.append('event',part(event))
+        const result = originals.value.length
+          ? await api.post(path+'/'+(n.id || 0)+'/with-originals',body)
+          : n.id ? await api.put(path + '/' + n.id, event) : await api.post(path, event)
         ElMessage.success('事件已保存')
         emit('saved', n.id || result.id)
       } catch {
@@ -198,11 +213,16 @@ async function save() {
         <el-input
           v-model="notes"
           type="textarea"
-          :rows="2"
+          :autosize="{minRows: 3, maxRows: 12}"
           maxlength="2000"
           show-word-limit
-          placeholder="记录背景、地点、参与人员、决议与后续安排" />
+          :placeholder="'确认事项　会议决定了什么\n暴露的问题　具体障碍与影响（选填）\n下一步安排　何时、由谁交付什么（选填）'" />
       </el-form-item>
+      <div v-if="meeting || originals.length || invalid">
+        <MeetingDocuments v-if="n.archive" :node="n" />
+        <MeetingPicker :title="name || '新会议'" :disabled="busy" :files="originals" @change="originals=$event" @invalid="invalid=$event" />
+        <div class="note">会议原件按日期和主题存入知识库「会议交流」。支持 PDF、Word 等，每次最多 20 份、共 45 MB。原件对知识库读者可见，包括有阅读权限的访客。</div>
+      </div>
       <template v-if="curator">
         <el-form-item label="文字概览"
           ><el-input
@@ -225,7 +245,7 @@ async function save() {
           </div>
         </el-form-item>
         <div class="note">最多 6 张 JPG 或 PNG，每张不超过 5 MB。项目正式成员均可查看，请勿上传敏感信息。</div>
-        <el-form-item label="附件"
+        <el-form-item :label="meeting ? '节点展示附件（仅在节点展示）' : '附件'"
           ><MilestoneFiles v-model:files="files" :root="root" editable :busy="busy"
         /></el-form-item>
         <div class="note">

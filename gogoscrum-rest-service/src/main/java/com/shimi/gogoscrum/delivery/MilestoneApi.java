@@ -22,7 +22,10 @@ public class MilestoneApi {
   final Access access;
   final ProjectEventApi events;
 
-  public MilestoneApi(Delivery d, Access access, ProjectEventApi events) {
+  final MeetingArchive archive;
+
+  public MilestoneApi(Delivery d, Access access, ProjectEventApi events, MeetingArchive archive) {
+    this.archive=archive;
     this.d = d;
     this.access = access;
     this.events = events;
@@ -59,7 +62,16 @@ public class MilestoneApi {
         FROM milestone_attachment f JOIN milestone_story m ON m.id=f.story_id
         WHERE m.project_id=? AND (? OR m.hidden=0) ORDER BY f.id
         """,p,curator);
-    return Map.of("nodes",Access.out(nodes),"stories",Access.out(stories),"attachments",Access.out(attachments),
+    var originals=d.db.queryForList("""
+        SELECT e.id event_id,dir.id folder_id,dir.name folder_name,f.id,f.name,f.size,f.type,f.full_path,f.url_prefix
+        FROM project_event e JOIN file dir ON dir.id=e.knowledge_folder_id AND dir.project_id=e.project_id
+          AND dir.target_type='PROJECT_FILE' AND dir.folder=1
+        LEFT JOIN file f ON f.parent_id=dir.id AND f.project_id=e.project_id AND f.folder=0
+          AND f.target_type='PROJECT_FILE'
+        WHERE e.project_id=? AND (? OR NOT EXISTS (SELECT 1 FROM milestone_story m WHERE m.event_id=e.id AND m.hidden=1))
+        ORDER BY e.id,f.id
+        """,p,curator);
+    return Map.of("nodes",Access.out(nodes),"stories",Access.out(stories),"attachments",Access.out(attachments),"originals",Access.out(originals),
         "today",d.one("SELECT DATE_FORMAT(CURDATE(),'%Y-%m-%d') day_key").get("day_key"));
   }
 
@@ -167,6 +179,7 @@ public class MilestoneApi {
       @RequestPart(required=false) Plan plan,
       @RequestParam(required=false) List<Long> keepFiles,
       @RequestParam(required=false) List<MultipartFile> files,
+      @RequestParam(required=false) List<MultipartFile> originals,
       @RequestParam(required=false) List<Long> keep,
       @RequestParam(required=false) List<MultipartFile> images) throws IOException {
     var who = access.formal(p);
@@ -175,6 +188,10 @@ public class MilestoneApi {
     boolean sprint=kind.equals("sprint");
     require(event == null || !sprint, "只能在事件中填写事件资料");
     require(plan == null || sprint, "只能在迭代中修改计划");
+    if(originals!=null) {
+      require(!sprint && !Boolean.TRUE.equals(hidden),"请先核对事件类型和展示状态");
+      archive.lockProject(p);
+    }
     if (id == 0 && event != null) {
       id = num(events.create(p,event).get("id"));
     } else if (event != null) {
@@ -221,6 +238,7 @@ public class MilestoneApi {
           SnowflakeIdGenerator.nextId(),story,imageType(content),content,d.uid());
     }
     updateFiles(story,keepFiles,files);
+    if(originals!=null) archive.save(p,id,MeetingArchive.inspect(originals));
     d.log("MILESTONE_EDIT",story);
     d.signal(p,"MILESTONE",id);
     return Map.of("id",Long.toString(id));

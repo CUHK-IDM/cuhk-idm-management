@@ -67,6 +67,21 @@ watch(
 )
 useLive(load)
 onBeforeUnmount(() => request++)
+const meetingPrompt = computed(() =>
+  '请使用 $management-events 将存放在【替换为文件或目录】的会议纪要整理并同步到【' +
+  (projectCode.value || route.params.projectId) + '】项目。通过 ' + location.origin +
+  '/meeting-import 使用本人已登录的网页，核对项目编号 ' + route.params.projectId +
+  '，查重后按场次归档纪要原件及对应附件，已登记的会议只补传缺少的文件，返回事件编号与知识库目录。'
+)
+async function copyMeeting() {
+  try {
+    await navigator.clipboard.writeText(meetingPrompt.value)
+    ElMessage.success('已复制会议同步提示词，请替换材料位置')
+  } catch {
+    fallback.value = meetingPrompt.value
+    manual.value = true
+  }
+}
 async function copyProject() {
   const before = projectText.value
   await load()
@@ -115,6 +130,17 @@ async function copy() {
       正式站从知识库「05 部署运维」同步 MissGEL.env。请项目经理或管理员在文件旁选择「替换配置」。本机已有配置仍会保留。
     </p>
     <details :key="scenario"><summary>查看完整提示词</summary><pre>{{ projectText }}</pre></details>
+  </section>
+  <section v-if="me.can.formal" class="meeting-prompt dev-prompts-box">
+    <div class="line">
+      <h3>会议纪要同步</h3>
+      <div>
+        <el-button @click="$router.push({name:'MeetingImport',query:{project:route.params.projectId}})">打开录入页</el-button>
+        <el-button type="primary" @click="copyMeeting">复制会议同步提示词</el-button>
+      </div>
+    </div>
+    <p class="summary">同步会议、培训和评审，原件按日期和主题归档到知识库。复制后替换材料位置即可，无需额外授权。</p>
+    <details><summary>查看提示词</summary><pre>{{ meetingPrompt }}</pre></details>
   </section>
   <section v-if="current && me.can.developer" class="dev-prompts dev-prompts-box">
     <div class="line">

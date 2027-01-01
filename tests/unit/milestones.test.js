@@ -53,6 +53,7 @@ describe('手册的可见范围', () => {
   it('资源说明按管理权限、令牌权限和测试流程展示', () => {
     const common = {roles:['DEV'], menus:['board','tasks','resources'],can:{formal:true},developer:[]}
     expect(words(common)).toContain('查阅技术选型')
+    expect(words(common)).toContain('会议纪要同步')
     expect(words(common)).not.toMatch(/导入 Excel|保存技术环境|technology:|测试用例|公示给成员/)
     const read = {...common, can:{formal:true,developer:true}}
     expect(words(read)).toContain('technology:read')

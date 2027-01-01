@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.util.*;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 /** 项目推进事件（会议、评审、里程碑等），显示在甘特图事件行。 */
 @RestController
@@ -16,7 +17,10 @@ public class ProjectEventApi {
   private final Delivery d;
   private final Access a;
 
-  public ProjectEventApi(Delivery d, Access a) {
+  private final MeetingArchive archive;
+
+  public ProjectEventApi(Delivery d, Access a, MeetingArchive archive) {
+    this.archive = archive;
     this.d = d;
     this.a = a;
   }
@@ -60,7 +64,21 @@ public class ProjectEventApi {
     require(filled(f.name()) && f.name().length() <= 100, "名称长度应为 1 至 100 字");
     checkDates(f);
     String type = f.eventType() == null ? "MEETING" : f.eventType();
-    require(Set.of("MEETING","SIGNING","REVIEW","MILESTONE","RELEASE","OTHER").contains(type), "无效事件类型");
+    require(Set.of("MEETING","TRAINING","SIGNING","REVIEW","MILESTONE","RELEASE","OTHER").contains(type), "无效事件类型");
+    return insert(p,f,type);
+  }
+
+  // Only the session-based importer can create a completed meeting as an ordinary member.
+  Map<String, Object> createMeeting(long p, String name,String type,LocalDate day,String detail) {
+    a.formal(p);
+    d.write(p);
+    require(Set.of("MEETING","TRAINING","REVIEW").contains(type), "无效的会议类型");
+    var f=new EventForm(name,type,day,null,day,false,detail);
+    checkDates(f);
+    return insert(p,f,type);
+  }
+
+  private Map<String, Object> insert(long p,EventForm f,String type) {
     long id = SnowflakeIdGenerator.nextId();
     d.db.update(
         "INSERT INTO project_event(id,project_id,sprint_id,name,event_type,planned_date,created_by,done_at,notes)"
@@ -71,6 +89,17 @@ public class ProjectEventApi {
         "SELECT id,name,event_type,planned_date,done_at,sprint_id FROM project_event WHERE id=?", id));
   }
 
+  @PostMapping(value="/{id}/with-originals", consumes="multipart/form-data")
+  public Map<String, Object> saveWithOriginals(@PathVariable long p,@PathVariable long id,
+      @RequestPart EventForm event,@RequestParam("originals") List<MultipartFile> files) {
+    a.formal(p);
+    archive.lockProject(p);
+    if(id==0) id=num(create(p,event).get("id"));
+    else update(p,id,event);
+    archive.save(p,id,MeetingArchive.inspect(files));
+    return Map.of("id",""+id);
+  }
+
   @PutMapping("/{id}")
   public void update(@PathVariable long p, @PathVariable long id, @RequestBody EventForm f) {
     canWrite(p);
@@ -79,7 +108,7 @@ public class ProjectEventApi {
     require(filled(f.name()) && f.name().length() <= 100, "名称长度应为 1 至 100 字");
     checkDates(f);
     String type = f.eventType() == null ? "MEETING" : f.eventType();
-    require(Set.of("MEETING","SIGNING","REVIEW","MILESTONE","RELEASE","OTHER").contains(type), "无效事件类型");
+    require(Set.of("MEETING","TRAINING","SIGNING","REVIEW","MILESTONE","RELEASE","OTHER").contains(type), "无效事件类型");
     d.db.update(
         "UPDATE project_event SET name=?,event_type=?,planned_date=?,sprint_id=?,done_at=IF(?,NULL,COALESCE(?,done_at)),notes=COALESCE(?,notes) WHERE id=?",
         f.name().trim(), type, f.plannedDate(), f.sprintId(), f.clearActual(), f.actualDate(), f.notes(), id);

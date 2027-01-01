@@ -24,6 +24,13 @@ describe('项目时间线', () => {
     expect(cards.map(c=>c.lane)).toEqual([0,1,2,0])
     expect(cards.at(-1).left).toBe(800)
   })
+  it('同日会议纵向对齐，日期不同的会议可复用空位', () => {
+    const {cards,rows}=arrangeEvents([{x:40},{x:40},{x:40},{x:680},{x:680}],880,245)
+    expect(rows).toBe(3)
+    expect(cards.map(c=>c.lane)).toEqual([0,1,2,0,1])
+    expect(cards[3].left).toBe(cards[4].left)
+    expect(cards[3].left).toBe(680-245/2)
+  })
   it('合并密集进展时保留关键节点，刻度以鼠标位置为锚点', () => {
     const marks = clusterMarks([{x:5,kind:'progress'},{x:8,kind:'node'},{x:100,kind:'progress'}],20)
     expect(marks).toHaveLength(2)

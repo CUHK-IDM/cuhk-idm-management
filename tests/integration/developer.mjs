@@ -191,7 +191,7 @@ const node = details.milestones[0]
 assert.equal(node.plannedDate,planned)
 assert.equal(node.done,false)
 const report = { revision:details.revision,content:'已确认时段',milestoneId:node.id }
-await api(b,target+'/progress','POST',{...report,milestoneId:'1'},422)
+await api(b,target+'/progress','POST',{...report,milestoneId:node.id==='1'?'2':'1'},422)
 const receipt = await api(b,target+'/progress','POST',report)
 assert.equal(receipt.progressType,'MILESTONE')
 const after = await api(b,target)

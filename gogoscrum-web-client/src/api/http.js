@@ -32,7 +32,7 @@ axios.interceptors.request.use(
 
 // Response interceptor
 let errorMsg = (response) => {
-  if (response.config?.url?.endsWith('/knowledge/startup/bailian/replace') && response.data?.errors?.[0]?.message)
+  if (response.data?.errors?.[0]?.message && (response.config?.url?.endsWith('/knowledge/startup/bailian/replace') || /\/(meeting-import|milestones|events)\//.test(response.config?.url || '')))
     return response.data.errors[0].message
   if(response.data?.code?.startsWith?.('delivery') || [409,422].includes(response.status)) return response.data.message || '请核对输入'
   let errorMsgKey = ''
